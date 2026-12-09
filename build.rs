@@ -210,5 +210,38 @@ fn x_tables(codebook: &[u8]) {
     if on("X_FULL") {
         x_subset(&entries, &out, "full", x_pinned);
         x_write(&out, "x_full_free.bin", &x_free_runs(&entries));
+        x_write(&out, "x_full_short.bin", &x_short_windows(&entries));
+        x_write(&out, "x_full_pinned_keys.bin", &x_pinned_keys(&entries));
+        x_write(&out, "x_full_low.bin", &x_low_codes(&entries));
     }
+}
+
+/// Bits of the decoder's first look: a window of this many bits finds every code that short at once.
+const X_SHORT_BITS: u32 = 12;
+/// Codepoints below this the encoder finds at their own index: Latin, IPA, the combining marks, Greek, Cyrillic, Armenian, Hebrew, Arabic, Syriac, Thaana and N'Ko.
+const X_LOW_CODEPOINTS: u32 = 1 << 11;
+
+/// For each window of `X_SHORT_BITS` bits, the code of that length or shorter it starts with, as codepoint << 5 | length (little-endian u32 each), or 0 when its code is longer (a length is never 0, so no entry of a code is 0).
+fn x_short_windows(entries: &[XEntry]) -> Vec<u8> {
+    let mut table = vec![0u32; 1 << X_SHORT_BITS];
+    for e in entries.iter().filter(|e| e.len <= X_SHORT_BITS) {
+        let first = (e.bits << (X_SHORT_BITS - e.len)) as usize;
+        for w in &mut table[first..first + (1 << (X_SHORT_BITS - e.len))] {
+            assert_eq!(*w, 0, "U+{:04X}: two codes in one window (not a prefix code)", e.cp);
+            *w = e.cp << 5 | e.len;
+        }
+    }
+    table.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+/// The codes of the codepoints below `X_LOW_CODEPOINTS`, in codepoint order: len << 24 | bits (little-endian u32 each). Every one is a scalar value (the surrogates start at U+D800), so codepoint is index.
+fn x_low_codes(entries: &[XEntry]) -> Vec<u8> {
+    entries[..X_LOW_CODEPOINTS as usize].iter().flat_map(|e| (e.len << 24 | e.bits).to_le_bytes()).collect()
+}
+
+/// The pinned codes longer than `X_SHORT_BITS`, in code order: the code left-aligned to 24 bits, then codepoint << 5 | length (little-endian u32 each), so the decoder finds one with one search over contiguous keys.
+fn x_pinned_keys(entries: &[XEntry]) -> Vec<u8> {
+    let mut long: Vec<&XEntry> = entries.iter().filter(|e| x_pinned(e) && e.len > X_SHORT_BITS).collect();
+    long.sort_unstable_by_key(|e| x_key(e));
+    long.iter().flat_map(|e| [x_key(e).to_le_bytes(), (e.cp << 5 | e.len).to_le_bytes()]).flatten().collect()
 }

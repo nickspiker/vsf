@@ -8,10 +8,10 @@
 //! | `x-compact` | the 712 codes of 20 bits or fewer: printable ASCII but `^`, newline, 49 of Latin-1 Supplement's 96, some of Latin Extended-A, the Russian and Ukrainian alphabets, and the commonest Arabic, Devanagari, Thai, kana, CJK, Hangul and eight emoji and symbols | 6.5 KB | 10 KB |
 //! | `x-latin` | compact, plus all of Basic Latin, Latin-1 Supplement, Latin Extended-A and -B, IPA, Spacing Modifiers, Combining Diacritical Marks, Latin Extended Additional, General Punctuation and Currency Symbols (1,835 characters) | 13.0 KB | 138 KB, 120 KB of it NFC |
 //! | `x-lang16` | latin, plus Cyrillic, Cyrillic Supplement and Devanagari (2,164 characters): every script of ferros's sixteen languages | 14.8 KB | 140 KB, 120 KB of it NFC |
-//! | `x-full` | every Unicode scalar value (the codebook's fixed order since v11 makes it small) | 7.3 KB | 133 KB, 120 KB of it NFC |
+//! | `x-full` | every Unicode scalar value (the codebook's fixed order since v11 makes it small) | 7.3 KB, plus 28 KB of first looks (a 12-bit decode window, the codes below U+0800, the pinned keys) that make it as fast as reading the codebook | 133 KB before the first looks, 120 KB of it NFC |
 //!
 //! Several may be enabled at once; each has its own module, and [`encode`] and [`decode_text_with_size`] use the widest enabled.
-//! With the std `text` or `text-encode` feature on, `VsfType::x` still goes thru [`crate::text_encoding`]; these modules are then only reachable by name (the tests compare the two).
+//! With the std `text` or `text-encode` feature on, `VsfType::x` goes thru [`crate::text_encoding`], which is `full` itself since 2026-12-08 (text-encode turns x-full on): no build links the 8.9 MB codebook any more, and tests read it only as the reference.
 //!
 //! ## What every variant guarantees
 //!
@@ -399,6 +399,14 @@ pub mod full {
         by_key: include_bytes!(concat!(env!("OUT_DIR"), "/x_full_by_key.bin")),
     };
     static FREE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/x_full_free.bin"));
+    /// The decoder's first look (build.rs `x_short_windows`): every 12-bit window, codepoint << 5 | length of the code of 12 bits or fewer it starts with, 0 for a longer one. 16 KB; English text and most of Latin-1 decode from it alone.
+    static SHORT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/x_full_short.bin"));
+    /// The encoder's first look (build.rs `x_low_codes`): the codes of U+0000 to U+07FF at their own index, len << 24 | bits. 8 KB.
+    static LOW: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/x_full_low.bin"));
+    /// The pinned codes longer than 12 bits in code order (build.rs `x_pinned_keys`): the key, then codepoint << 5 | length, u32 each. The decoder's second look, one search over contiguous keys.
+    static PINNED_KEYS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/x_full_pinned_keys.bin"));
+    /// The bits `SHORT` is indexed by.
+    const SHORT_BITS: u32 = 12;
 
     /// A codepoint's index among the scalar values (the codepoint, less G#800 above the surrogates).
     #[inline(always)]
@@ -421,12 +429,17 @@ pub mod full {
         (u32_at(FREE, r * 3), u32_at(FREE, r * 3 + 1), u32_at(FREE, r * 3 + 2))
     }
 
-    fn code(c: char) -> (u32, u32) {
+    pub(crate) fn code(c: char) -> (u32, u32) {
+        // Not a guard: the codepoints below LOW's end are read at their own index, every other goes the long way.
+        let cp = c as u32;
+        if cp < (LOW.len() >> 2) as u32 {
+            let p = u32_at(LOW, cp as usize);
+            return (p & 0x00FF_FFFF, p >> 24);
+        }
         if let Some(code) = PINNED.code(c) {
             return code;
         }
         // The free index: the scalar index less the pinned codepoints below it. c is not pinned, so the pinned run that starts at or below it ends below it, and every slot before the next run's first is below c.
-        let cp = c as u32;
         let r = prefix(PINNED.run_count(), |i| PINNED.run(i).0 <= cp);
         let below = if r == 0 { 0 } else { PINNED.run(r).1 };
         let i = index(cp) - below;
@@ -443,8 +456,21 @@ pub mod full {
         }
 
         fn at(&self, w: u32) -> Option<Found> {
-            if let Some(found) = PINNED.at(w) {
-                return Some(found);
+            // A code of 12 bits or fewer is in the window's first 12 bits; every 12-bit value indexes SHORT (4096 entries).
+            let s = u32_at(SHORT, (w >> (24 - SHORT_BITS)) as usize);
+            if s != 0 {
+                return Some((s >> 5, s & 31));
+            }
+            // The last pinned key at or below the window; the window starts with that code when its leading bits are the code.
+            let n = PINNED_KEYS.len() >> 3;
+            let k = prefix(n, |i| u32_at(PINNED_KEYS, i << 1) <= w);
+            if k > 0 {
+                let key = u32_at(PINNED_KEYS, (k - 1) << 1);
+                let found = u32_at(PINNED_KEYS, ((k - 1) << 1) + 1);
+                let len = found & 31;
+                if w >> (24 - len) == key >> (24 - len) {
+                    return Some((found >> 5, len));
+                }
             }
             // The window starts with a free codeword (the code is complete and no pinned one matched), which lies in the last free run starting at or below it.
             let k = prefix(runs(), |j| run(j).0 <= w);

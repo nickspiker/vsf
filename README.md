@@ -208,7 +208,7 @@ The other three arguments are `RawMetadata` (CFA pattern, black and white levels
 |---|---|
 | (default) | `std`, the schema registry, verbose decode errors |
 | `derive` | `#[derive(Vsf)]`, one struct definition for both codec halves |
-| `text-encode` | `VsfType::x` Huffman text (std; embeds the 8.9 MB codebook) |
+| `text-encode` | `VsfType::x` Huffman text (std; the `x-full` tables, about 35 KB, since 2026-12-08: the 8.9 MB codebook is no longer linked) |
 | `x-compact`, `x-latin`, `x-lang16`, `x-full` | `VsfType::x` without std (`vsf::x_text`), the same bytes from generated tables: the 712 commonest characters in 6.5 KB, the Latin blocks, those plus Cyrillic and Devanagari, or every Unicode scalar value in 7.3 KB (the last three link `unicode-normalization` for NFC) |
 | `text` | `vsfinfo` and friends: inspect + text-encode + clap |
 | `crypto-verify` | Ed25519 verification only, no_std |

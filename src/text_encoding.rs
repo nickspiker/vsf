@@ -15,8 +15,6 @@
 //!
 //! Callers downstream that use VSF for identity hashing (notably `ihi::handle_to_proof`) inherit café-stability automatically: there is no way to construct an `x`-encoded byte stream that distinguishes NFC from NFD input.
 
-use std::sync::OnceLock;
-use unicode_normalization::UnicodeNormalization;
 
 /// A Huffman code pattern (bits + length)
 #[derive(Debug, Copy, Clone)]
@@ -73,58 +71,6 @@ impl BitVec {
     }
 }
 
-/// The codebook as built (`huffman_codes.bin`): a 12-byte header (`HUFF`, a version, the entry count), then 8 bytes an entry, the codepoint and its code (right-aligned in the low 24 bits, the length in bits 24..29), one entry for every Unicode scalar value in codepoint order.
-/// Read where it lies: no table is built from it for encoding, and decoding keeps only an ordering of it (2026-10-25: the HashMap of all 1,112,064 codes and a pointer tree over them cost 80 MB, and a Pixel 3a was killed for memory the first time it read a place name).
-/// A `static`, never a `const`: a const slice of an included file is copied into every crate and codegen unit that names it (six copies, 44.5 MB of a 92 MB Photon, ferros 2026-11-17).
-#[cfg(huffman_available)]
-static DATA: &[u8] = include_bytes!("../huffman_codes.bin");
-#[cfg(not(huffman_available))]
-static DATA: &[u8] = &[];
-
-/// Entries in the codebook, 0 when it is missing (a docs.rs build).
-fn entries() -> usize {
-    if DATA.len() < 12 || &DATA[0..4] != b"HUFF" {
-        return 0;
-    }
-    (u32::from_le_bytes(DATA[8..12].try_into().unwrap()) as usize).min((DATA.len() - 12) / 8)
-}
-
-/// Entry `i`: its codepoint and its code.
-#[inline(always)]
-fn entry(i: usize) -> (u32, BitPattern) {
-    let o = 12 + i * 8;
-    let cp = u32::from_le_bytes([DATA[o], DATA[o + 1], DATA[o + 2], DATA[o + 3]]);
-    let packed = u32::from_le_bytes([DATA[o + 4], DATA[o + 5], DATA[o + 6], DATA[o + 7]]);
-    (cp, BitPattern { bits: packed & 0x00FF_FFFF, length: ((packed >> 24) & 0x1F) as u8 })
-}
-
-/// A character's code, or a zero-length pattern when the codebook lacks it: at its own index (every scalar value is there, the 2048 surrogates excepted), else by binary search over the codepoint order.
-fn code_of(c: char) -> BitPattern {
-    let cp = c as u32;
-    let n = entries();
-    let i = if cp < 0xD800 { cp } else { cp - 0x800 } as usize;
-    if i < n {
-        let (got, p) = entry(i);
-        if got == cp {
-            return p;
-        }
-    }
-    let (mut lo, mut hi) = (0usize, n);
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        let (got, p) = entry(mid);
-        if got == cp {
-            return p;
-        }
-        if got < cp {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    BitPattern { bits: 0, length: 0 }
-}
-
 /// Encode Unicode text to Huffman-compressed bytes after NFC normalization.
 ///
 /// Returns `(huffman_bytes, nfc_char_count)`. The byte vector is the Huffman bitstream padded to a byte boundary; the char count is the number of codepoints AFTER NFC normalization, not the input length. Callers MUST use the returned count when writing the VSF `x` marker — NFC can collapse or expand codepoint sequences, and using the original count would corrupt the wire format.
@@ -151,109 +97,8 @@ fn code_of(c: char) -> BitPattern {
 /// // char_count == 5, encoded is ~3 bytes of Huffman bits (no internal header)
 /// ```
 pub fn encode_text(text: &str) -> (Vec<u8>, usize) {
-    let mut bits = BitVec::new();
-    let mut char_count = 0usize;
-
-    for c in text.nfc() {
-        // Read from the codebook where it lies, ASCII and the rest alike. The codebook covers all 1,112,064 valid codepoints, so this cannot miss for any character producible by NFC over a valid &str.
-        let pattern = &code_of(c);
-        // A zero-length code is impossible in a valid codebook (every codepoint gets ≥1 bit). It means the table never loaded (cfg(not(huffman_available)) build) — the ASCII LUT defaults to length 0 there, and extend_bits(_, 0) would silently emit NOTHING, producing an empty bitstream that claims to encode char_count characters. Refuse loudly instead.
-        assert_ne!(
-            pattern.length, 0,
-            "huffman_codes.bin missing — VsfType::x cannot encode in this build (char {:?})",
-            c
-        );
-        bits.extend_bits(pattern.bits, pattern.length);
-        char_count += 1;
-    }
-
-    (bits.to_bytes(), char_count)
-}
-
-/// The decoder: codes of 12 bits or fewer by every 12-bit window starting with them, and the codebook's entries in code order for the rest.
-struct FastDecoder {
-    /// (codepoint << 5 | length) for each 12-bit window whose first bits are a code of 12 bits or fewer, 0 for none.
-    short: Vec<u32>,
-    /// The codebook's entry indices, in order of their codes left-aligned to 24 bits: a complete prefix code tiles the 24-bit windows, so the code a window starts with is the last at or below it (4.4 MB, against the 52 MB pointer tree it replaces).
-    order: Vec<u32>,
-}
-
-/// An entry's code left-aligned to 24 bits.
-#[inline(always)]
-fn key_of(p: BitPattern) -> u32 {
-    p.bits << (24 - p.length as u32)
-}
-
-impl FastDecoder {
-    fn new() -> Self {
-        let n = entries();
-        let mut short = vec![0u32; 1 << 12];
-        let mut order: Vec<u32> = (0..n as u32).collect();
-        for i in 0..n {
-            let (cp, p) = entry(i);
-            if p.length >= 1 && p.length <= 12 {
-                let base = (p.bits << (12 - p.length as u32)) as usize;
-                for s in 0..(1usize << (12 - p.length as u32)) {
-                    short[base + s] = cp << 5 | p.length as u32;
-                }
-            }
-        }
-        order.sort_unstable_by_key(|&i| key_of(entry(i as usize).1));
-        FastDecoder { short, order }
-    }
-
-    /// The 24 bits from `bit_idx`, zero past the end.
-    #[inline(always)]
-    fn window(bytes: &[u8], bit_idx: usize) -> u32 {
-        let b = bit_idx >> 3;
-        let mut w: u32 = 0;
-        for k in 0..4 {
-            w = (w << 8) | *bytes.get(b + k).unwrap_or(&0) as u32;
-        }
-        (w << (bit_idx & 7)) >> 8
-    }
-
-    /// The next character from the bit stream and the bits its code took.
-    fn decode(&self, bytes: &[u8], bit_idx: usize) -> Result<(char, usize), &'static str> {
-        let avail = (bytes.len() * 8).saturating_sub(bit_idx);
-        let w = Self::window(bytes, bit_idx);
-        let s = self.short[(w >> 12) as usize];
-        let (cp, len) = if s != 0 {
-            (s >> 5, (s & 31) as usize)
-        } else {
-            // The last code at or below the window.
-            let (mut lo, mut hi) = (0usize, self.order.len());
-            while lo < hi {
-                let mid = (lo + hi) / 2;
-                if key_of(entry(self.order[mid] as usize).1) <= w {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
-            if lo == 0 {
-                return Err("Invalid Huffman code");
-            }
-            let (cp, p) = entry(self.order[lo - 1] as usize);
-            if p.length == 0 || (w >> (24 - p.length as u32)) != p.bits {
-                return Err("Invalid Huffman code");
-            }
-            (cp, p.length as usize)
-        };
-        // A code running past the stream's end: the stream was cut short (never decoded as padding, which would let two streams decode alike).
-        if len > avail {
-            return Err("Premature end of Huffman bitstream");
-        }
-        let ch = char::from_u32(cp).ok_or("Invalid Huffman code")?;
-        Ok((ch, len))
-    }
-}
-
-// Built at first decode.
-static FAST_DECODER: OnceLock<FastDecoder> = OnceLock::new();
-
-fn get_fast_decoder() -> &'static FastDecoder {
-    FAST_DECODER.get_or_init(FastDecoder::new)
+    // The full variant holds every scalar value, so it never refuses a &str: NFC over valid UTF-8 yields only scalar values.
+    crate::x_text::full::encode(text).expect("the full x codebook holds every Unicode scalar value")
 }
 
 /// Decode Huffman-compressed bytes back to Unicode text
@@ -283,73 +128,43 @@ pub fn decode_text_with_size(
     bytes: &[u8],
     char_count: usize,
 ) -> Result<(String, usize), &'static str> {
-    if char_count == 0 {
-        return Ok((String::new(), 0));
-    }
-
-    if bytes.is_empty() {
-        return Err("No data");
-    }
-
-    // Use fast decoder
-    let decoder = get_fast_decoder();
-    let max_bits = bytes.len() << 3; // Convert bytes to bits
-    // Every character costs at least one bit, so a count beyond the bits present cannot decode; refused before anything is reserved for it (security audit VSF-02: a count of 2^62 aborted the process in the allocator).
-    if char_count > max_bits {
-        return Err("character count exceeds the bits present");
-    }
-    let mut result = String::with_capacity(char_count);
-    let mut bit_idx = 0;
-
-    // Decode exactly char_count characters
-    let mut decoded_count = 0;
-    while decoded_count < char_count {
-        if bit_idx >= max_bits {
-            return Err("Unexpected end of data");
-        }
-
-        let (ch, consumed) = decoder.decode(bytes, bit_idx)?;
-
-        if consumed == 0 {
-            return Err("Invalid Huffman code");
-        }
-
-        result.push(ch);
-        decoded_count += 1;
-        bit_idx += consumed;
-    }
-
-    // Return both the string and bytes consumed
-    let bytes_consumed = (bit_idx + 7) >> 3; // Round up to nearest byte
-    Ok((result, bytes_consumed))
+    crate::x_text::full::decode_text_with_size(bytes, char_count)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use unicode_normalization::UnicodeNormalization;
 
-    /// Every code in the codebook, both ways: the encoder reads exactly the code stored for each codepoint, and the decoder gives that codepoint back from it, alone and in a long mixed stream; a stream cut inside a code is refused (2026-10-25: the HashMap and the tree replaced by reading the codebook where it lies).
+    /// The pinned codebook (`huffman_codes.bin`, its BLAKE3 checked by build.rs), read only here, as the reference: no build of the crate carries it since the std path went thru `x_text::full` (2026-12-08).
+    const CODEBOOK: &[u8] = include_bytes!("../huffman_codes.bin");
+
+    /// Entry `i` of the reference codebook: its codepoint, its code right-aligned, its length.
+    fn entry(i: usize) -> (u32, u32, u8) {
+        let o = 12 + i * 8;
+        let cp = u32::from_le_bytes(CODEBOOK[o..o + 4].try_into().unwrap());
+        let packed = u32::from_le_bytes(CODEBOOK[o + 4..o + 8].try_into().unwrap());
+        (cp, packed & 0x00FF_FFFF, (packed >> 24) as u8)
+    }
+
+    /// Every code in the codebook, both ways, against the reference: the encoder gives exactly the code stored for each codepoint, and the decoder gives that codepoint back from it, alone and in a long mixed stream; a stream cut inside a code is refused.
     #[test]
     fn every_code_both_ways() {
-        let n = entries();
-        if n == 0 {
-            return;
-        }
+        let n = u32::from_le_bytes(CODEBOOK[8..12].try_into().unwrap()) as usize;
         assert_eq!(n, 1_112_064, "every Unicode scalar value");
         let mut stream = BitVec::new();
         let mut sample = String::new();
         for i in 0..n {
-            let (cp, p) = entry(i);
+            let (cp, bits, len) = entry(i);
             let c = char::from_u32(cp).expect("a scalar value");
-            let got = code_of(c);
-            assert_eq!((got.bits, got.length), (p.bits, p.length), "U+{cp:04X} encodes as stored");
+            assert_eq!(crate::x_text::full::code(c), (bits, len as u32), "U+{cp:04X} encodes as stored");
             let mut one = BitVec::new();
-            one.extend_bits(p.bits, p.length);
+            one.extend_bits(bits, len);
             let bytes = one.to_bytes();
-            let (back, len) = get_fast_decoder().decode(&bytes, 0).expect("decodes");
-            assert_eq!((back, len), (c, p.length as usize), "U+{cp:04X} decodes from its code");
+            let (back, used) = decode_text_with_size(&bytes, 1).expect("decodes");
+            assert_eq!((back.chars().next(), used), (Some(c), bytes.len()), "U+{cp:04X} decodes from its code");
             if i % 97 == 0 || cp < 0x300 {
-                stream.extend_bits(p.bits, p.length);
+                stream.extend_bits(bits, len);
                 sample.push(c);
             }
         }
@@ -358,9 +173,9 @@ mod tests {
         let (text, _) = decode_text_with_size(&bytes, count).expect("the mixed stream decodes");
         assert_eq!(text, sample);
         // A code cut short at the stream's end.
-        let (_, long) = (0..n).map(entry).find(|(_, p)| p.length == 24).expect("a 24-bit code");
+        let (_, long, _) = (0..n).map(entry).find(|e| e.2 == 24).expect("a 24-bit code");
         let mut cut = BitVec::new();
-        cut.extend_bits(long.bits >> 8, 16);
+        cut.extend_bits(long >> 8, 16);
         assert!(decode_text_with_size(&cut.to_bytes(), 1).is_err(), "a cut code is refused");
     }
 

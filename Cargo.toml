@@ -137,7 +137,8 @@ crypto = ["crypto-verify", "x25519-dalek", "rand", "chacha20poly1305", "aes-gcm"
 rayon = ["std", "dep:rayon"]
 spirix = ["dep:spirix"]
 inspect = ["std", "registry", "dep:colored"]
-text-encode = ["std", "dep:unicode-normalization"]
+# text-encode: the std x codec (text_encoding), which since 2026-12-08 is the x-full tables with its fast first looks, no 8.9 MB codebook linked and nothing built at first decode.
+text-encode = ["std", "dep:unicode-normalization", "x-full"]
 handle = ["dep:ihi"]
 text = ["std", "registry", "dep:clap", "inspect", "text-encode"]
 # image-tools: enable the vsfimg binary (image format decode + ICC + rav1e AV1 encode). Heavy deps — only pulled in when building image conversion tooling.
@@ -169,7 +170,7 @@ x-compact = []
 x-latin = ["dep:unicode-normalization"]
 # x-lang16: latin plus Cyrillic and Devanagari, every script of ferros's sixteen languages, 14.8 KB of tables plus NFC (140 KB linked).
 x-lang16 = ["dep:unicode-normalization"]
-# x-full: every Unicode scalar value, 7.3 KB of tables (the codebook's fixed order, v11) plus NFC (133 KB linked; the std path embeds 8.9 MB and builds 4.4 MB more at first decode).
+# x-full: every Unicode scalar value from about 35 KB of tables (the codebook's fixed order, v11: 7.3 KB, plus the 16 KB decode window, the 8 KB low codes and the pinned keys that make it as fast as reading the codebook), plus NFC. The std path (text-encode) uses it too since 2026-12-08: until then it linked the 8.9 MB codebook and built 4.4 MB more at first decode.
 x-full = ["dep:unicode-normalization"]
 # raster: the reference rasterizer for renderable objects (vsf::raster). No extra dependencies; works without std.
 raster = []
