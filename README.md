@@ -10,7 +10,7 @@ Every value carries its type. Every file carries its hash. Every number is as wi
 
 **Readable by people and by AI.** Every value carries its type and size, and every section its name, so a file can be printed exactly as it is stored, with no schema and without the program that wrote it. `vsfinfo` shows each value in VSF's own notation, type and size first (`z3⦉9⦊ version`, `l5⦉96002205⦊ File length`), each section by name, offset and size, and whether the hashes verify. A person can read that, and so can a language model, which can then explain or check a file it has never seen. The printout is for reading; files are written by code.
 
-**Crate:** `vsf` 0.10.1, format v10, reads v9. **Docs and examples:** https://holdmyoscilloscope.com/vsf/
+**Crate:** `vsf` 0.11.0, format v11, reads v9. **Docs and examples:** https://holdmyoscilloscope.com/vsf/
 
 **In this repository:** [`colour.md`](colour.md), the VSF RGB colourspace · [`idt/`](idt/README.md), Input Device Transforms: the four classes, tiers, and the image field set · [`units.md`](units.md), the base-unit system · [`MEDIA-TYPE.md`](MEDIA-TYPE.md), the media type registrations.
 
@@ -21,7 +21,8 @@ Every value carries its type. Every file carries its hash. Every number is as wi
 - **The container.** Typed values, sections with a table of contents, a BLAKE3 hash on every file, per-section content hashes, Ed25519 signatures and lazy partial reads. Edits are appended as generations, so the original bytes never move and any earlier state can be checked out (`vsfinfo history`, `checkout`, `undo`).
 - **Images.** VSF RGB (primaries at 703/523/462 nm, Illuminant E white), four IDT classes with tiers, spectral camera profiles, and 32 source primaries and 37 transfer curves (sRGB, Display P3, Rec.2020, ACES, S-Log3, LogC4, Apple Log and the rest) kept exactly as they arrived, each held to colour-science 0.4.7 in `tests/encoding_references.rs`.
 - **Raw photography.** [opsin](https://github.com/nickspiker/opsin) converts a DNG to VSF with its matrices, illuminants and calibration signature kept verbatim, renders it bit for bit as the source did, and writes a characterization made here back into a DNG every reader applies.
-- **Audio and video.** Photon carries encrypted, compressed, multi-track audio and video in VSF.
+- **Audio and video.** Photon carries encrypted, compressed, multi-track audio and video in VSF. A RAW clip (`visual::clip`) is one document written while it records: each frame a section of its own, lossless, in the CFA band code (`visual::cfa_band`, 10-bit mosaics) or bit-packed at the bits the frame needs, and a clip whose writer died reads up to its last whole frame. An 8- or 10-bit plane can travel as one AV1 key frame (`visual::av1`, features `av1-encode` and `av1-decode`); sensor and calibration planes stay lossless.
+- **Drawings.** The `ro*` renderable objects hold a scene of shapes, paths, nodes and paint (a `vector` section), and `vsf::raster` (feature `raster`, no_std) is the reference rasterizer for them.
 - **Numbers, time and place.** Integers of any width, IEEE and Spirix floats, complex numbers, bit-packed tensors, Eagle Time, Dymaxion WorldCoord and Huffman-compressed Unicode text.
 
 ---
@@ -86,19 +87,19 @@ d   o   l   x   a   e   w   v    single-letter types
 | `k` | Key | `ke` Ed25519 `kx` X25519 `kp` `kc` `ka` and more; private halves `kge` (signing, `kg` + the signature it makes) and `krx` (X25519, `kr` + the algorithm it agrees with) |
 | `ks` | Shared secret | `ksx` `ksp` `ksk` `ksf` `ksn` `ksl` `ksh` `ksm`, `ksb` BLAKE3-derived |
 | `m` | MAC | `mh` HMAC-SHA256 `mp` Poly1305 `mb` BLAKE3-keyed `mc` CMAC |
-| `n` | Network | `na` address `nh` host `ni` IPv4 `nj` IPv6 `nc` CIDR `nm` MAC address `np` port `ns` socket `nu` URL `nn` DNS name |
+| `n` | Network | `na` address `nh` host `ni` IPv4 `nj` IPv6 `nc` CIDR `nm` MAC address `np` port `ns` socket `nu` URL `nn` DNS name `nw` WiFi network name (an SSID's 0 to 32 octets) |
 | `r` | Colour / raster | `re` `ru` `ra` `rf` and the rest; `ro*` are drawable objects (shapes, nodes, paint) whose numbers take any numeric type, in the containing node's frame, angles in turns |
 | `t_` | Tensor, contiguous | one per element type |
 | `q_` | Tensor, strided | one per element type |
 | `p` | Bit-packed tensor | 1 to 128 bits per element |
 | `s`, `c` | Spirix scalar, circle | 25 each, F3 to F7 × E3 to E7 |
 | `d` `o` `l` | Dictionary key, offset, length | the container's own structure |
-| `a` `x` | ASCII text, Huffman Unicode | |
+| `a` `x` | ASCII text, Huffman Unicode | `a` and `d` hold a `vsf::Ascii`, which cannot hold a byte past 127 |
 | `e` | Eagle Time | |
 | `w` | World | `w` coordinate `wm` cell `wa` postal address `wl` language (ISO 639-3, 15924, 3166-1) |
 | `op` | Opcode | executable bytecode |
 
-316 variants in `VsfType` today. The enum is the format: add a variant and the encoder, decoder and `vsfinfo` will not compile until they handle it. The code is Rust, with the usual Rust guarantees and no others; a format parser still has to bound what it allocates against what it was handed, and a bug report is the right response to one that does not.
+322 variants in `VsfType` today. The enum is the format: add a variant and the encoder, decoder and `vsfinfo` will not compile until they handle it. The code is Rust, with the usual Rust guarantees and no others; a format parser still has to bound what it allocates against what it was handed, and a bug report is the right response to one that does not.
 
 ---
 
@@ -123,7 +124,7 @@ VsfType::k(KEY_ED25519, pubkey)     // key
 VsfType::m(MAC_HMAC_SHA256, tag)    // MAC
 ```
 
-The algorithm travels in the type, so a SHA-256 hash cannot be handed to code expecting BLAKE3. Implemented today: BLAKE3 hashing (always on), Ed25519 verify (`crypto-verify`, no_std), Ed25519 signing, X25519, ChaCha20-Poly1305 and AES-GCM (`crypto`).
+The algorithm travels in the type, so a SHA-256 hash cannot be handed to code expecting BLAKE3. Implemented today: BLAKE3 hashing (always on), Ed25519 verification and whole-file signing (`sign_file`, `verify_file_signature`: `crypto-verify`, no_std), and section signing, X25519, ChaCha20-Poly1305 and AES-GCM (`crypto`).
 
 ### Spirix
 
@@ -141,7 +142,7 @@ A Dymaxion-projected Earth coordinate, 2.14 mm average and 5.06 mm worst case in
 
 ## Integrity and provenance
 
-Every file built by `VsfBuilder` carries a BLAKE3 hash of the whole file in its header. There is no opt-out. `verification::read_verified` checks it before handing anything back, on a desktop or in an nRF52840 bootloader with `default-features = false` and `crypto-verify`.
+Every file built by `VsfBuilder` carries a BLAKE3 hash of the whole file in its header. There is no opt-out. `verification::read_verified` checks it before handing anything back, on a desktop or in an nRF52840 bootloader with `default-features = false` and `crypto-verify`. A verified read is strict where the plain parsers are lenient: it refuses a header with no closing `>` and a stray byte between a section's fields, and Ed25519 signatures are checked with `verify_strict`, which refuses a small-order key.
 
 Three layers above that:
 
@@ -163,7 +164,7 @@ BLAKE3 hashes at several GB/s per core, so on most storage the hash adds little 
 
 ```toml
 [dependencies]
-vsf = "0.10"
+vsf = "0.11"
 ```
 
 ```rust
@@ -207,7 +208,8 @@ The other three arguments are `RawMetadata` (CFA pattern, black and white levels
 |---|---|
 | (default) | `std`, the schema registry, verbose decode errors |
 | `derive` | `#[derive(Vsf)]`, one struct definition for both codec halves |
-| `text-encode` | `VsfType::x` Huffman text |
+| `text-encode` | `VsfType::x` Huffman text (std; embeds the 8.9 MB codebook) |
+| `x-compact`, `x-latin`, `x-lang16`, `x-full` | `VsfType::x` without std (`vsf::x_text`), the same bytes from generated tables: the 712 commonest characters in 6.5 KB, the Latin blocks, those plus Cyrillic and Devanagari, or every Unicode scalar value in 7.3 KB (the last three link `unicode-normalization` for NFC) |
 | `text` | `vsfinfo` and friends: inspect + text-encode + clap |
 | `crypto-verify` | Ed25519 verification only, no_std |
 | `crypto` | signing, X25519, ChaCha20-Poly1305, AES-GCM |
@@ -215,6 +217,11 @@ The other three arguments are `RawMetadata` (CFA pattern, black and white levels
 | `rayon` | parallel bit-pack and unpack |
 | `logging`, `log-bridge` | the durable VSF log sink, and routing the `log` crate into it |
 | `image-tools`, `image-decode` | the `vsfimg` converter, and the decode half on its own |
+| `av1-decode`, `av1-encode`, `av1` | AV1 planes in `vsf::visual`: read (rav1d, 8 and 10 bits), write (rav1e), or both |
+| `av1-threads`, `av1-asm` | rav1e's tiles on the rayon pool, and rav1e's assembly (aarch64 and x86-64; x86-64 needs NASM) |
+| `raster` | `vsf::raster`, the reference rasterizer for `ro*` scenes, no_std |
+| `inspect` | `vsf::inspect`, the formatter behind `vsfinfo` (coloured output) |
+| `registry`, `errors-verbose` | default: the global schema registry (needs atomics), and `{:?}` of the value in decode errors |
 | `handle` | the `vsf::handle` shim (pulls `ihi`) |
 
 Embedded builds use `default-features = false`; everything that needs an allocator or atomics is behind a feature.
@@ -222,8 +229,8 @@ Embedded builds use `default-features = false`; everything that needs an allocat
 ### Binaries
 
 - `vsfinfo`: a 1:1 literal dump of any VSF file (`--features text`).
-- `vsflog`: read a `.log.vsf` structured log, with level and grep filters and `-f`.
-- `vsfimg`: any PNG, JPEG, WebP or TIFF to a canonical VSF image, ICC honoured.
+- `vsflog`: read a `.log.vsf` structured log, with level and grep filters and `-f` (default features).
+- `vsfimg`: any PNG, JPEG, WebP or TIFF to a canonical VSF image, ICC honoured (`--features image-tools`).
 
 ---
 
@@ -252,9 +259,9 @@ File I/O is out of scope on purpose. The crate gives you bytes; a file, a socket
 
 ## Versioning
 
-From 0.8.0 the crate minor is the format version: vsf 0.10.x writes v10 files. Any breaking change, wire or API, bumps both. Every file header carries two numbers: `z`, the version that wrote it, and `y`, the oldest reader that reads it correctly. A writer works `y` out from what the file holds: each type records the version its current bytes arrived in ([`src/types/since.rs`](src/types/since.rs)), and `y` is the latest of those across the file. A file using only v9 types says `y9` whatever wrote it, so a v9 reader opens it. Readers enforce both numbers by name ("file is v7, this build reads v9+"), never by misparsing.
+From 0.8.0 the crate minor is the format version: vsf 0.11.x writes v11 files. Any breaking change, wire or API, bumps both. Every file header carries two numbers: `z`, the version that wrote it, and `y`, the oldest reader that reads it correctly. A writer works `y` out from what the file holds: each type records the version its current bytes arrived in ([`src/types/since.rs`](src/types/since.rs)), and `y` is the latest of those across the file. A file using only v9 types says `y9` whatever wrote it, so a v9 reader opens it. Readers enforce both numbers by name ("file is v7, this build reads v9+"), never by misparsing.
 
-The 0.6 lane (`0.6.42`) is the frozen encoder for [ihi](https://crates.io/crates/ihi): byte-identical to 0.8.0, published so the identity-critical `x` encoder can never move under handle-proof derivation. Do not pin `"0.6"` unless you are ihi. It changes only for coordinated encoder emergencies.
+The 0.6 lane (`0.6.42`) is the frozen encoder for [ihi](https://crates.io/crates/ihi): byte-identical to 0.8.0, published so the identity-critical `x` encoder can never move under handle-proof derivation. Do not pin `"0.6"` unless you are ihi. It changes only for coordinated encoder emergencies. ihi up to 0.0.48 pins that lane; ihi's source has since moved handle hashing to v11's fixed-order codebook (`x-full`), where every ASCII handle hashes as before.
 
 Yank policy: a release that wrote wrong bytes is yanked (0.4.0, 0.4.1). A release that misread valid files but never wrote a bad byte is superseded and left in history (0.4.2, 0.5.0). `tests/frozen_wire.rs` pins the exact bytes of `x`, `a` and `d`, and `tests/since.rs` pins every type's bytes beside its version, refusing a byte change unless that type's version rises with it. Full history in [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -262,7 +269,7 @@ Yank policy: a release that wrote wrong bytes is yanked (0.4.0, 0.4.1). A releas
 
 ## The rest of the stack
 
-VSF is the encoding the rest of it serialises thru: Spirix (arithmetic), TOKEN (identity), Eagle Time (time), Dymaxion (location), ihi, tohu, manifestus and Photon. The vocabulary those layers share is defined once, in `GLOSSARY.md` in the ferros repo.
+VSF is the encoding the rest of it serialises thru: Spirix (arithmetic), TOKEN (identity), Eagle Time (time), Dymaxion (location), ihi, tohu, manifestus and Photon. The vocabulary those layers share is defined once, in `docs/GLOSSARY.md` in the ferros repo.
 
 ---
 

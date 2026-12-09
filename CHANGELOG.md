@@ -119,6 +119,41 @@ Part of v11, done before v11 was published (crates.io's newest is 0.10.2; owner,
 - **Strided circle tensors** (`q_c*`) wrote their element type as a scalar (`s`). They now write `c`; marked 11 in `since.rs`, since the bytes changed (no reader could read the old ones).
 - **Renderable lists of 256 or more** (path commands, points, knots, stops) wrote a one-byte count that wrapped and corrupted the rest of the file. Counts are tensor shapes now.
 - **`tests/since.rs` reads every sample back**, not only its bytes. That is how the Spirix tensor faults were found; the samples that still do not read back are listed in `NOT_YET_READ` (the hashes `hc` and `hk`, the address `wa`, and most colour types: `r`, `re`, `rx`, `rz`, `ri`, `ru`, `rs`, `rf`, `rh`, `rm`, `rd`, `rb`, `rw`, `rq` have no reader). The test fails when one starts reading back, so the list shrinks as each is fixed.
+
+### Hostile input and verification: the security audit (2026-11-02 to 2026-11-08)
+
+Bytes from outside are an error, never a panic, and a verified read accepts one byte form. Findings are named VSF-01 to VSF-15 as the audit numbered them.
+
+- **Lengths and counts (VSF-01 to VSF-09, VSF-12).** Lengths are checked without wrapping, a wire count is bounded by the bytes left before anything is reserved, tensor shapes are multiplied checked, renderable nesting is bounded, the header's end is read and not indexed, container offsets and lengths are checked before a read reserves anything, and the AV1 image decoder runs a bounded send and drain loop with a frame size limit. A header with a second key, signature or rolling hash is refused.
+- **Provenance (VSF-10).** The provenance hash zeroes only the signature slots the header holds, found by walking the header's structure. The earlier rule scanned the whole file, so body bytes that happened to parse as a signature were left out of the hash and files differing only there shared a provenance hash. No version change (the owner's decision): a file whose body tripped the old scan now carries a different hash than the one it stored. Readers try the header-only rule first and fall back to the retired whole-file rule on read only, so chains and records written before 2026-11-03 still verify; the fallback is marked `MIGRATION-EXPIRES: 2027-02-01` and is not to be deleted before that date. Writers never use the retired rule.
+- **VSF-11.** The helper that wrote a section's key into its own header is gone.
+- **`decrypt_ve` refuses a low-order ephemeral key (VSF-13, in part).** Such a key makes the X25519 shared secret all zeros whatever the recipient's secret. The rest of VSF-13 (a KDF binding both public keys) is not applied: the raw-secret format is on the wire between Photon and fgtw, and changing it needs a versioned format.
+- **Ed25519 verifies strictly (VSF-14).** `verify_file_signature` and the header's eggs use `verify_strict`, which refuses a small-order key or R; under the identity key the plain check verified one signature for every message.
+- **Verified reads are strict about structure (VSF-15).** `VsfHeader::decode_strict` (new) requires the closing `>` (`file_format::HEADER_UNCLOSED` names the error); `is_original`, `verify_file_hash`, `read_verified` and `verify_file_signature` use it. `read_verified`, after every integrity check, walks each structured body the table of contents names and refuses a stray byte at a field boundary. `VsfHeader::decode` and `VsfSection::parse` are unchanged. Every vsf writer already emits the `>` and puts fields edge to edge.
+- **Tests:** `tests/hostile_input.rs`, `tests/verified_document.rs`.
+
+### Also since 0.10.2
+
+- **`v` encoding `m`** (`builders::ENCODING_H264`): an H.264 (MPEG-4 AVC) access unit, Annex B, one per value: a Photon beam's kept video track (2026-11-01).
+- **`spectral_image::Transfer::Gamma2Tanh`** (`g2t`): a profile entry can say its samples carry gamma 2 with headroom (2026-10-26).
+- **`sign_file` and `sign_file_with` build under `crypto-verify`**, not only `crypto`: Ed25519 signing needs no RNG, so a no_std build that verifies can sign its own envelopes (2026-10-26).
+- **`ByteSource` for `File` on targets that are neither unix nor windows** (ferros, wasm): seek then `read_exact`, which moves the file's shared cursor (2026-10-27).
+- **No whole-document copies or doublings on the write path (2026-11-08).** `VsfBuilder::build`, `VsfField::flatten`, `VsfSection::encode_at_offset` and `encode_far` and the schema builder fill one buffer of the exact length (a 24 MB plane had taken a 48 MB allocation at each level), and the hashes over a file with slots blanked hash it in place instead of copying it. Same bytes, same hashes.
+- **`Document::fields` on a large section** (over 64 KiB, on a source with no in-memory slice) walks it thru a window and never reads its `p` and `v` payloads (2026-11-08; `tests/container_walk.rs`).
+- **The embedded codebook is a `static`**, so a binary holds one copy of `huffman_codes.bin`, not one per crate and codegen unit that names it (2026-11-17).
+- **vsfinfo shows every egg**: a `gm` slot lists each signature by scheme and size; verification checks the Ed25519 anchor and lists the post-quantum eggs as present (2026-11-10).
+- **`visual`: text from outside is an error, not a panic (2026-11-09, breaking).** A camera's make, model, lens, a date, a profile name or a title that is not ASCII returns the error with the field named. `SpectralResponse::fields`, `Track`'s, `Capture`'s and `Foreign::fields` and `characterization_fields` return a `Result`.
+- **5-6-5 colours are full range (2026-10-25).** Packing rounds to the top code (31/63/31) and unpacking divides by it; scaling by 32/64 had packed white as 32/64/32, spilling each channel into the next.
+- **A linear plane naming fewer than three black or white levels** is refused as an error in `vsf_linear_samples` (it indexed past them); the schema registry and the decrypt fields are sorted or linear `Vec`s, no `BTreeMap` (2026-10-25, no wire change).
+
+## [0.10.2] - 2026-10-25 · format v10
+
+### Changed
+
+- **The text codebook is read where it lies: no `HashMap` and no tree.** The codebook was loaded into a `HashMap<char, BitPattern>` (27 MB) and a pointer tree over all 1,112,064 codes (52 MB) the first time any text was encoded or decoded. Encoding now reads each code from the embedded codebook at its codepoint's own index; decoding keeps a 4,096-entry table for codes of 12 bits or fewer and the entries' order by code (4.5 MB). First use 87 ms, then 0.5 us a decode. Same bytes.
+
+### Fixed
+
 - **vsfinfo printed tensors as Rust debug dumps.** Only `t_u3` had a formatter, so every other `t_*` / `q_*` tensor and bit-packed `p` printed every element on one line (a 2048-value spectrum ran to 20,000 characters). Every element type now prints in notation, wire order, with values in aligned rows and the middle elided by `VSF_HEX_HEAD` / `VSF_HEX_TAIL`.
 
 ## [0.10.1] - 2026-10-20 · format v10, no code changes

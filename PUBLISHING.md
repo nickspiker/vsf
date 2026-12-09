@@ -2,14 +2,14 @@
 
 ## Order
 
-`vsf` depends on `vsf-derive` (this repo's `derive/`, the `#[derive(Vsf)]` macro behind the `derive` feature), so the derive crate goes first. The two are versioned in lockstep and vsf requires the derive at exactly its own version (`=0.10.1`), because the derive generates code against that release's API:
+`vsf` depends on `vsf-derive` (this repo's `derive/`, the `#[derive(Vsf)]` macro behind the `derive` feature), so the derive crate goes first. The two are versioned in lockstep and vsf requires the derive at exactly its own version (`=0.11.0`), because the derive generates code against that release's API:
 
 ```bash
 cd derive && cargo publish      # vsf-derive
 cd .. && cargo publish          # vsf
 ```
 
-The format version is the crate's breaking number (`VSF_VERSION` must equal it, enforced at compile time in `src/lib.rs`): vsf 0.10.x is format v10. When the release goes out, give its `CHANGELOG.md` heading a date.
+The format version is the crate's breaking number (`VSF_VERSION` must equal it, enforced at compile time in `src/lib.rs`): vsf 0.11.x is format v11. When the release goes out, give its `CHANGELOG.md` heading a date.
 
 ## Path dependencies
 
@@ -43,3 +43,5 @@ Crates that depend on vsf (manifestus, tohu, kete, toka, fluor, fgtw, limbus, op
 4. `opsin` (needs fluor, limbus), with `scripts/publish.sh` in the opsin repo, not `cargo publish`: its `calibrate` feature depends on chameleon, which is closed source and not on crates.io, and the script publishes without that feature while leaving it in place for local builds.
 
 Not on crates.io: photon (an app, kept off), chameleon (closed source). Left out of the v10 release: cairn (does not build against the current manifestus), custodes (only its README changed), ihi and waihanga (unchanged since their last publish).
+
+For the v11 release: ihi's source now depends on vsf 0.11 (`x-full`), so its dry run fails until vsf 0.11.0 is on crates.io, and it publishes after vsf. vsf's own `handle` feature still requires ihi 0.0.47, which pins the 0.6 lane; see the comment on that dependency in `Cargo.toml` before changing either.

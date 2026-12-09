@@ -233,12 +233,25 @@
 //! - `file_format` - VSF file headers and sections (VsfHeader, VsfSection)
 //! - `vsf_builder` - High-level builder for complete files
 //! - `schema` - Type-safe section schemas with field validation and parse→modify→encode
+//! - `container` - Lazy reads of a document from any `ByteSource` (`Document`), and appended generations (`Appender`)
 //! - `verification` - Cryptographic hashing and signing
 //! - `crypto_algorithms` - Algorithm identifiers for hashes, signatures, keys, MACs
+//! - `eggs` - Multi-scheme signature lists and their wire form (the header's `gm` slot)
 //! - `decrypt` - Decryption utilities (requires `crypto` feature)
-//! - `text_encoding` - Huffman compression for Unicode strings (requires `text` feature)
+//! - `text_encoding` - Huffman compression for Unicode strings (requires the `text` or `text-encode` feature)
+//! - `x_text` - The same `x` text codec without std (requires one of `x-compact`, `x-latin`, `x-lang16`, `x-full`)
+//! - `ewe` - Reader and writer for canonical size-marked integers
+//! - `codec` - Context-coded integer tensors (`vc`)
 //! - `colour` - Colourspace conversions (VSF RGB, Rec.2020, sRGB, XYZ)
 //! - `builders` - Domain-specific builders (RAW images)
+//! - `visual` - Stills, clips and their planes, capture facts, characterization, graph and view; `visual::clip` (RAW clips), `visual::cfa_band` (the lossless CFA band code), `visual::av1` (AV1 planes, features `av1-encode` / `av1-decode`)
+//! - `spectral_image` - The spectral-first raw image model opsin renders from
+//! - `image` - Decode a VSF image section to an alpha + darkness buffer (requires `image-decode` feature)
+//! - `raster` - Reference rasterizer for renderable objects (requires `raster` feature)
+//! - `grid`, `tukutahi` - The 48 kHz audio sample grid, and rate declaration and naming for video and audio streams
+//! - `logging` - Structured VSF logging (`logf!`; the file sink requires `logging` feature)
+//! - `handle` - Re-exports of ihi's handle functions (requires `handle` feature)
+//! - `themes` - Theme definitions for inspection output
 //! - `inspect` - Inspection and formatting utilities (requires `inspect` feature)
 //!
 
