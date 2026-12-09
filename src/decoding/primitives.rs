@@ -245,6 +245,7 @@ pub fn parse_signed(data: &[u8], pointer: &mut usize) -> Result<VsfType, DecodeE
 
 // ==================== IEEE FLOATS ====================
 
+// WHY/PROOF for the `.get` calls on f4 and f7: the bytes are file or network input, and a value cut short must be an Err, not an out-of-bounds panic.
 pub fn parse_float(data: &[u8], pointer: &mut usize) -> Result<VsfType, DecodeError> {
     if *pointer >= data.len() {
         return Err(DecodeError::UnexpectedEofMsg(
@@ -256,6 +257,18 @@ pub fn parse_float(data: &[u8], pointer: &mut usize) -> Result<VsfType, DecodeEr
     *pointer += 1;
 
     match size_byte {
+        b'4' => {
+            // f4: IEEE binary16, carried as its bits
+            let bytes: [u8; 2] = data.get(*pointer..).and_then(|rest| rest.get(..2)).and_then(|b| b.try_into().ok()).ok_or_else(|| DecodeError::UnexpectedEofMsg("Not enough data for f4".into()))?;
+            *pointer += 2;
+            Ok(VsfType::f4(crate::types::F16(u16::from_be_bytes(bytes))))
+        }
+        b'7' => {
+            // f7: IEEE binary128, carried as its bits
+            let bytes: [u8; 16] = data.get(*pointer..).and_then(|rest| rest.get(..16)).and_then(|b| b.try_into().ok()).ok_or_else(|| DecodeError::UnexpectedEofMsg("Not enough data for f7".into()))?;
+            *pointer += 16;
+            Ok(VsfType::f7(crate::types::F128(u128::from_be_bytes(bytes))))
+        }
         b'5' => {
             // f5: f32
             if *pointer + 4 > data.len() {

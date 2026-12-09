@@ -83,6 +83,10 @@ since_table! {
         u0 => 9, u => 9, u3 => 9, u4 => 9, u5 => 9, u6 => 9, u7 => 9,
         i => 9, i3 => 9, i4 => 9, i5 => 9, i6 => 9, i7 => 9,
         f5 => 9, f6 => 9, j5 => 9, j6 => 9,
+        // f4 and f7 (the owner, 2026-12-09) arrived after 0.11.1 shipped and are marked 11, as kvr and kgr were marked 10: the gate in lib.rs allows nothing later than VSF_VERSION. A 0.11.0 or 0.11.1 reader refuses a file holding one ("Invalid float size marker"); it never misreads it. Their honest number is the next format version's.
+        f4 => 11, f7 => 11,
+        // A section as a value (nested sections, the owner, 2026-12-09): marked 11 for the same reason. A 0.11.0 or 0.11.1 reader refuses the section that holds one ("Invalid type marker: [").
+        section => 11,
         // Text, time, place
         // x: 9 for its own type; a value holding a character the reissued codebook moved needs 11 (x_since)
         x => 9, a => 9, e => 9, w => 9, wm => 9, wa => 9,
@@ -95,11 +99,11 @@ since_table! {
         // Contiguous tensors (a 1-D tensor's compact form `tn` included)
         t_u0 => 9, t_u3 => 9, t_u4 => 9, t_u5 => 9, t_u6 => 9, t_u7 => 9,
         t_i3 => 9, t_i4 => 9, t_i5 => 9, t_i6 => 9, t_i7 => 9,
-        t_f5 => 9, t_f6 => 9, t_j5 => 9, t_j6 => 9,
+        t_f5 => 9, t_f6 => 9, t_j5 => 9, t_j6 => 9, t_f4 => 11, t_f7 => 11,
         // Strided tensors
         q_u0 => 9, q_u3 => 9, q_u4 => 9, q_u5 => 9, q_u6 => 9, q_u7 => 9,
         q_i3 => 9, q_i4 => 9, q_i5 => 9, q_i6 => 9, q_i7 => 9,
-        q_f5 => 9, q_f6 => 9, q_j5 => 9, q_j6 => 9,
+        q_f5 => 9, q_f6 => 9, q_j5 => 9, q_j6 => 9, q_f4 => 11, q_f7 => 11,
         // Bit-packed tensors, opcodes
         p => 9, op => 9,
         // Renderable objects: redesigned in v11 (any numeric type, frames from the containing node, angles in turns, length-prefixed bodies), and no longer behind the spirix feature
@@ -170,6 +174,14 @@ impl VsfType {
         let mut latest = self.own_since();
         if let VsfType::x(text) = self {
             latest = latest.max(x_since(text));
+        }
+        if let VsfType::section(nested) = self {
+            // Every value in every section nested here, walked flat: no value the walk hands over is itself a section.
+            for event in nested.walk() {
+                if let crate::file_format::SectionEvent::Value(v, _) = event {
+                    latest = latest.max(v.since());
+                }
+            }
         }
         super::renderable::visit(self, &mut |v| latest = latest.max(v.since()));
         latest

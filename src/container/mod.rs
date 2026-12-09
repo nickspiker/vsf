@@ -276,6 +276,8 @@ impl<S: ByteSource> Document<S> {
                 v.end += base;
                 match &mut v.kind {
                     ValueKind::Packed { data_start, .. } | ValueKind::Wrapped { data_start, .. } => *data_start += base,
+                    // A nested section is named by the field that holds it (the windowed walk does not do this itself).
+                    ValueKind::Other(VsfType::section(nested)) => nested.name = f.name.clone(),
                     ValueKind::Other(_) => {}
                 }
             }

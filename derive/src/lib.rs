@@ -3,9 +3,10 @@
 //! Field mapping is by Rust TYPE, refined by `#[vsf(...)]` attrs:
 //! - `String` → text (`x`; `#[vsf(ascii)]` → `a`) · `u8..u64/usize` → auto-sized unsigned (read via as_u64 — width-agnostic, the ek-trap doctrine) · `i64` → auto-sized signed, or eagle-time `e6` with `#[vsf(eagle)]` · `bool` → flag · `[u8; N]`/`Vec<u8>` → bytes (the WIRE VARIANT must be named: `#[vsf(kind = "hb")]` etc. — byte semantics matter on the wire).
 //! - `Option<T>` → optional (absent ⇒ None — the additive contract) · `Vec<T>` (non-u8) → repeated single-value fields in order.
+//! - A field whose type is another `#[derive(Vsf)]` struct → one nested section, named by the field (the struct's own section name is not on the wire); `Option<T>` of one → an optional nested section; `Vec<T>` of one → a repeated nested section, in order. Any type this macro does not know as a plain value is taken to be such a struct, and the compiler says so if it is not.
 //! - `#[vsf(name = "ftip")]` renames; `#[vsf(skip)]` leaves a field to hand-written code (rows with heterogeneous type-marker values stay manual).
 //!
-//! Readers are TOTAL for optional/repeated fields and `Err` only for a missing REQUIRED (non-Option, non-Vec, non-bool) field — fork-detector food, never a panic. Generated: `to_section(&self) -> VsfSection` and `from_section(&VsfSection) -> Result<Self, String>`. Field order in the struct IS the wire order (signatures cover bytes; order is part of the contract you declare).
+//! Readers are TOTAL for optional/repeated fields and `Err` only for a missing REQUIRED (non-Option, non-Vec, non-bool) field — fork-detector food, never a panic. A nested section that is PRESENT is held to its own struct at every level: one that does not decode (a required field of its own missing) is an `Err` naming the path, whether it sits in a plain, `Option` or `Vec` field; only an absent one is `None` or empty. Generated: `to_section(&self) -> VsfSection`, `from_section(&VsfSection) -> Result<Self, String>` and `from_section_strict`, which also refuses any field the struct does not declare, a nested section of an undeclared kind included, at every level: the same two rules as `SectionBuilder::parse` and `parse_strict` (a `#[vsf(skip)]` field is hand-written, so the strict reader does not know its name and refuses it). Field order in the struct IS the wire order (signatures cover bytes; order is part of the contract you declare).
 
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Ts2;
@@ -75,6 +76,8 @@ enum Kind {
     Eagle,
     Flag,
     Bytes { kind: String, fixed: Option<usize> },
+    /// Another `#[derive(Vsf)]` struct, as a nested section.
+    Nested,
 }
 
 fn type_ident(ty: &Type) -> Option<String> {
@@ -128,7 +131,10 @@ fn classify(inner: &Type, a: &FieldAttrs, field: &str) -> Result<Kind, String> {
             let kind = a.kind.clone().ok_or_else(|| format!("field `{field}`: byte fields need #[vsf(kind = \"...\")]"))?;
             Ok(Kind::Bytes { kind, fixed: None })
         }
-        other => Err(format!("field `{field}`: unsupported type {:?} — use #[vsf(skip)] and hand-write it", other)),
+        // Plain values this macro has no mapping for stay an error here, so a typo'd number type is not mistaken for a struct.
+        other @ (None | Some("u128") | Some("i8") | Some("i16") | Some("i128") | Some("f32") | Some("f64") | Some("char") | Some("str") | Some("Option") | Some("Box")) => Err(format!("field `{field}`: unsupported type {:?} — use #[vsf(skip)] and hand-write it", other)),
+        // Anything else is taken to be another #[derive(Vsf)] struct: a nested section.
+        Some(_) => Ok(Kind::Nested),
     }
 }
 
@@ -167,6 +173,7 @@ pub fn derive_vsf(input: TokenStream) -> TokenStream {
 
     let mut encodes: Vec<Ts2> = Vec::new();
     let mut decodes: Vec<Ts2> = Vec::new();
+    let mut known: Vec<String> = Vec::new();
 
     for f in fields {
         let fid = f.ident.clone().unwrap();
@@ -180,6 +187,7 @@ pub fn derive_vsf(input: TokenStream) -> TokenStream {
             continue;
         }
         let wire = attrs.name.clone().unwrap_or_else(|| fname.clone());
+        known.push(wire.clone());
         let (container, inner) = unwrap_container(&f.ty);
         // Vec<u8> is bytes, not a repeated container.
         let container = if container == Some("Vec") && type_ident(inner).as_deref() == Some("u8") {
@@ -194,6 +202,53 @@ pub fn derive_vsf(input: TokenStream) -> TokenStream {
                 return syn::Error::new_spanned(f, msg).to_compile_error().into();
             }
         };
+
+        if matches!(kind, Kind::Nested) {
+            // One nested section a value, named by this field. Each is decoded by its own struct's reader, strict when this one is; the calls go as deep as the struct types do, never as deep as the data.
+            let read = quote! { <#inner>::from_section_with(nested, strict).map_err(|e| format!(concat!(#wire, ": {}"), e)) };
+            match container {
+                None => {
+                    encodes.push(quote! { section.add_nested_section_as(#wire, self.#fid.to_section()); });
+                    decodes.push(quote! {
+                        let #fid = {
+                            let nested = section.nested_section(#wire).ok_or_else(|| format!(concat!(#wire, " missing or not a nested section")))?;
+                            #read?
+                        };
+                    });
+                }
+                Some("Option") => {
+                    encodes.push(quote! {
+                        if let Some(v) = self.#fid.as_ref() {
+                            section.add_nested_section_as(#wire, v.to_section());
+                        }
+                    });
+                    decodes.push(quote! {
+                        let #fid = match section.nested_section(#wire) {
+                            Some(nested) => Some(#read?),
+                            None => None,
+                        };
+                    });
+                }
+                Some("Vec") => {
+                    encodes.push(quote! {
+                        for v in self.#fid.iter() {
+                            section.add_nested_section_as(#wire, v.to_section());
+                        }
+                    });
+                    decodes.push(quote! {
+                        let #fid = {
+                            let mut all = ::std::vec::Vec::new();
+                            for nested in section.nested_sections(#wire) {
+                                all.push(#read?);
+                            }
+                            all
+                        };
+                    });
+                }
+                _ => unreachable!(),
+            }
+            continue;
+        }
 
         // Per-kind fragments: (encode one value `v` into VsfType, decode one &VsfType into Option<T>).
         let (enc_one, dec_one): (Ts2, Ts2) = match &kind {
@@ -230,6 +285,7 @@ pub fn derive_vsf(input: TokenStream) -> TokenStream {
                 };
                 (variant, dec)
             }
+            Kind::Nested => unreachable!("handled above"),
         };
 
         match container {
@@ -305,6 +361,20 @@ pub fn derive_vsf(input: TokenStream) -> TokenStream {
             }
             /// Decode from a parsed section. Optional/repeated/flag fields are TOTAL (absent ⇒ None/empty/false); a missing REQUIRED field is one Err — fork-detector food, never a panic.
             pub fn from_section(section: &::vsf::VsfSection) -> ::core::result::Result<Self, ::std::string::String> {
+                Self::from_section_with(section, false)
+            }
+            /// As `from_section`, and a field this struct does not declare is an Err, a nested section of an undeclared kind included, in this section and in every section nested in it: `SectionBuilder::parse_strict`'s rule.
+            pub fn from_section_strict(section: &::vsf::VsfSection) -> ::core::result::Result<Self, ::std::string::String> {
+                Self::from_section_with(section, true)
+            }
+            #[doc(hidden)]
+            pub fn from_section_with(section: &::vsf::VsfSection, strict: bool) -> ::core::result::Result<Self, ::std::string::String> {
+                if strict {
+                    const KNOWN: &[&str] = &[#(#known),*];
+                    if let Some(unknown) = section.fields.iter().find(|f| !KNOWN.contains(&f.name.as_str())) {
+                        return Err(format!("unknown field {}", unknown.name));
+                    }
+                }
                 #(#decodes)*
                 Ok(Self { #(#field_idents),* })
             }

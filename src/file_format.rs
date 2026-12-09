@@ -7,7 +7,7 @@
 //!   (d[section_name] h?[hash] g?[sig] k?[key] o[offset] b[size] n[count])  Header field (section pointer) ...
 //! >                                      Header end
 //!
-//! [                                      Section start (if n > 0) d[section_name]                      Section name (d[field_name]:[value])              Field definition (leaf) (d[field_name] o[offset] b[size] n[count])  Nested section (branch) ... ]                                      Section end
+//! [                                      Section start (if n > 0) d[section_name]                      Section name (d[field_name]:[value])              Field definition (leaf) (d[field_name]:[ (d[field_name]:[value]) ... ])  Nested section: a section as a field's value, named by the field ... ]                                      Section end
 //!
 //! [raw_bytes...]                         Unboxed data (if n = 0)
 //! ```
@@ -832,8 +832,12 @@ impl VsfField {
                 }
 
                 // Parse value
-                let value = crate::parse(data, ptr)
+                let mut value = crate::parse(data, ptr)
                     .map_err(|e| format!("VsfField: Failed to parse value: {}", e))?;
+                // A nested section is named by the field that holds it; the value parser does not know which that is.
+                if let VsfType::section(nested) = &mut value {
+                    nested.name = name.as_str().into();
+                }
                 values.push(value);
             }
         }
@@ -1395,6 +1399,361 @@ impl VsfSection {
     pub fn set_eagle_opt(&mut self, name: impl Into<String>, value: Option<i64>) {
         if let Some(v) = value {
             self.set_eagle(name, v);
+        }
+    }
+}
+
+// ── Nested sections (2026-12-09): a section as a value of a field of another section, `(name:[(field:value)…])`. The field's name is the nested section's name, the body is the near form `[ fields ]` (an empty one is `[]`), and a field may hold several (`(slot:[…],[…])`) or be repeated. A nested section has no table-of-contents entry: its bytes are inside its parent's, so every hash and signature over the parent covers it. Nothing here recurses over the data, so a hostile file nested as deep as its length allows costs heap in proportion to its bytes and no stack: the reader, the writer, `Clone`, `==`, `Drop` and the walk below all keep their place on an explicit stack. ──
+
+/// A section held as a value: `VsfType::section`. It reads as the [`VsfSection`] it holds (`Deref`).
+pub struct NestedSection(Box<VsfSection>);
+
+fn hollow() -> VsfSection {
+    VsfSection { name: String::new(), fields: Vec::new(), length_hint: None, count_hint: None }
+}
+
+impl NestedSection {
+    pub fn new(section: VsfSection) -> Self {
+        NestedSection(Box::new(section))
+    }
+
+    /// The section itself, owned.
+    pub fn into_section(mut self) -> VsfSection {
+        core::mem::replace(&mut *self.0, hollow())
+    }
+}
+
+impl From<VsfSection> for NestedSection {
+    fn from(section: VsfSection) -> Self {
+        NestedSection::new(section)
+    }
+}
+
+impl core::ops::Deref for NestedSection {
+    type Target = VsfSection;
+    fn deref(&self) -> &VsfSection {
+        &self.0
+    }
+}
+
+impl core::ops::DerefMut for NestedSection {
+    fn deref_mut(&mut self) -> &mut VsfSection {
+        &mut self.0
+    }
+}
+
+/// Dismantled from the outside in: each nested section hands its fields to one list before it is dropped, so no drop runs inside another's.
+impl Drop for NestedSection {
+    fn drop(&mut self) {
+        let mut pending: Vec<VsfField> = core::mem::take(&mut self.0.fields);
+        while let Some(mut field) = pending.pop() {
+            for value in field.values.iter_mut() {
+                if let VsfType::section(nested) = value {
+                    pending.append(&mut nested.0.fields);
+                }
+            }
+        }
+    }
+}
+
+impl Clone for NestedSection {
+    fn clone(&self) -> Self {
+        let mut open: Vec<VsfSection> = Vec::new();
+        for event in self.walk() {
+            match event {
+                SectionEvent::Open(section, _) => open.push(VsfSection { name: section.name.clone(), fields: Vec::with_capacity(section.fields.len()), length_hint: section.length_hint, count_hint: section.count_hint }),
+                SectionEvent::Field(field) => open.last_mut().expect("a field is inside a section").fields.push(VsfField { name: field.name.clone(), values: Vec::with_capacity(field.values.len()) }),
+                SectionEvent::Value(value, _) => open.last_mut().and_then(|s| s.fields.last_mut()).expect("a value is inside a field").values.push(value.clone()),
+                SectionEvent::FieldEnd => {}
+                SectionEvent::Close => {
+                    let done = open.pop().expect("a close follows its open");
+                    match open.last_mut() {
+                        Some(parent) => parent.fields.last_mut().expect("a nested section is inside a field").values.push(VsfType::section(NestedSection::new(done))),
+                        None => return NestedSection::new(done),
+                    }
+                }
+            }
+        }
+        unreachable!("a walk ends with the close of its root")
+    }
+}
+
+/// The same fields with the same values in the same order, all the way down. A nested section's own name is its field's, so it is compared there.
+impl PartialEq for NestedSection {
+    fn eq(&self, other: &Self) -> bool {
+        let (mut left, mut right) = (self.walk(), other.walk());
+        loop {
+            match (left.next(), right.next()) {
+                (None, None) => return true,
+                (Some(SectionEvent::Open(a, _)), Some(SectionEvent::Open(b, _))) if a.fields.len() == b.fields.len() => {}
+                (Some(SectionEvent::Field(a)), Some(SectionEvent::Field(b))) if a.name == b.name && a.values.len() == b.values.len() => {}
+                (Some(SectionEvent::Value(a, _)), Some(SectionEvent::Value(b, _))) if a == b => {}
+                (Some(SectionEvent::FieldEnd), Some(SectionEvent::FieldEnd)) | (Some(SectionEvent::Close), Some(SectionEvent::Close)) => {}
+                _ => return false,
+            }
+        }
+    }
+}
+
+/// One level only: the fields' names and how many values each holds. A section nested inside prints as `[…]`, so printing a deep value costs no stack.
+impl core::fmt::Debug for NestedSection {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "[")?;
+        for field in &self.0.fields {
+            write!(f, "({}", field.name)?;
+            for (idx, value) in field.values.iter().enumerate() {
+                write!(f, "{}", if idx == 0 { ":" } else { "," })?;
+                match value {
+                    VsfType::section(_) => write!(f, "[…]")?,
+                    other => write!(f, "{other:?}")?,
+                }
+            }
+            write!(f, ")")?;
+        }
+        write!(f, "]")
+    }
+}
+
+/// One step of [`VsfSection::walk`].
+pub enum SectionEvent<'a> {
+    /// A section begins: the root first, then each nested one where it sits among its field's values (the number is its place there, from 0).
+    Open(&'a VsfSection, usize),
+    /// A field of the section now open begins.
+    Field(&'a VsfField),
+    /// A value that is not a section, and its place among its field's values, from 0.
+    Value(&'a VsfType, usize),
+    /// The field now open ends.
+    FieldEnd,
+    /// The section now open ends.
+    Close,
+}
+
+struct WalkFrame<'a> {
+    section: &'a VsfSection,
+    field: usize,
+    value: usize,
+    in_field: bool,
+}
+
+/// A section and everything nested in it, in wire order, with no recursion: [`VsfSection::walk`].
+pub struct SectionWalk<'a> {
+    root: Option<&'a VsfSection>,
+    stack: Vec<WalkFrame<'a>>,
+}
+
+impl<'a> Iterator for SectionWalk<'a> {
+    type Item = SectionEvent<'a>;
+
+    fn next(&mut self) -> Option<SectionEvent<'a>> {
+        if let Some(root) = self.root.take() {
+            self.stack.push(WalkFrame { section: root, field: 0, value: 0, in_field: false });
+            return Some(SectionEvent::Open(root, 0));
+        }
+        let frame = self.stack.last_mut()?;
+        let section = frame.section;
+        if frame.field == section.fields.len() {
+            self.stack.pop();
+            return Some(SectionEvent::Close);
+        }
+        let field = &section.fields[frame.field];
+        if !frame.in_field {
+            frame.in_field = true;
+            frame.value = 0;
+            return Some(SectionEvent::Field(field));
+        }
+        if frame.value == field.values.len() {
+            frame.in_field = false;
+            frame.field += 1;
+            return Some(SectionEvent::FieldEnd);
+        }
+        let place = frame.value;
+        frame.value += 1;
+        match &field.values[place] {
+            VsfType::section(nested) => {
+                let nested: &'a VsfSection = nested;
+                self.stack.push(WalkFrame { section: nested, field: 0, value: 0, in_field: false });
+                Some(SectionEvent::Open(nested, place))
+            }
+            value => Some(SectionEvent::Value(value, place)),
+        }
+    }
+}
+
+impl VsfSection {
+    /// Nest `section` in this one: a field named as `section` is, whose value is the section. Call it again for another of the same name; they read back in order with [`Self::nested_sections`].
+    ///
+    /// # Panics
+    /// Panics if the nested section's name is not a valid field name.
+    pub fn add_nested_section(&mut self, section: VsfSection) {
+        validate_name(&section.name).unwrap_or_else(|e| panic!("Invalid nested section name: {}", e));
+        self.fields.push(VsfField { name: section.name.clone(), values: vec![VsfType::section(NestedSection::new(section))] });
+    }
+
+    /// Nest `section` under `name`, whatever the section itself is called: on the wire a nested section is named by its field alone.
+    ///
+    /// # Panics
+    /// Panics if `name` is not a valid field name.
+    pub fn add_nested_section_as(&mut self, name: impl Into<String>, mut section: VsfSection) {
+        section.name = name.into();
+        self.add_nested_section(section);
+    }
+
+    /// [`Self::add_nested_section`] in the builder pattern.
+    pub fn nested(mut self, section: VsfSection) -> Self {
+        self.add_nested_section(section);
+        self
+    }
+
+    /// Every section nested directly in this one under `name`, in order, whether each sits in its own field or several share one.
+    pub fn nested_sections<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a VsfSection> + 'a {
+        self.fields.iter().filter(move |f| f.name == name).flat_map(|f| f.values.iter()).filter_map(VsfType::as_section)
+    }
+
+    /// The first section nested directly in this one under `name`.
+    pub fn nested_section(&self, name: &str) -> Option<&VsfSection> {
+        self.fields.iter().filter(|f| f.name == name).flat_map(|f| f.values.iter()).find_map(VsfType::as_section)
+    }
+
+    /// This section and every section nested in it as a flat run of events in wire order. The walk keeps its place on the heap, so the depth of the data costs no stack.
+    pub fn walk(&self) -> SectionWalk<'_> {
+        SectionWalk { root: Some(self), stack: Vec::new() }
+    }
+
+    /// The bytes of this section as a value: `[ fields ]`, the near form, written even when it has no fields. What `VsfType::section` flattens to.
+    pub fn encode_nested(&self) -> Vec<u8> {
+        // The pieces first (each value flattened once, the punctuation between them), then one buffer of their exact length, as `encode` does: grown as it was filled, a large value doubled it.
+        let mut pieces: Vec<Vec<u8>> = Vec::new();
+        for event in self.walk() {
+            match event {
+                SectionEvent::Open(_, place) => pieces.push(if place > 0 { vec![b',', b'['] } else { vec![b'['] }),
+                SectionEvent::Field(field) => {
+                    let mut head = vec![b'('];
+                    head.extend_from_slice(&VsfType::d(crate::types::Ascii::name(&field.name)).flatten());
+                    if !field.values.is_empty() {
+                        head.push(b':');
+                    }
+                    pieces.push(head);
+                }
+                SectionEvent::Value(value, place) => {
+                    if place > 0 {
+                        pieces.push(vec![b',']);
+                    }
+                    pieces.push(value.flatten());
+                }
+                SectionEvent::FieldEnd => pieces.push(vec![b')']),
+                SectionEvent::Close => pieces.push(vec![b']']),
+            }
+        }
+        let mut bytes = Vec::with_capacity(pieces.iter().map(|p| p.len()).sum());
+        for piece in pieces {
+            bytes.extend_from_slice(&piece);
+        }
+        bytes
+    }
+
+    /// The length of [`Self::encode_nested`], counted without writing it.
+    pub fn nested_len(&self) -> usize {
+        let mut len = 0usize;
+        for event in self.walk() {
+            len += match event {
+                SectionEvent::Open(_, place) => 1 + (place > 0) as usize,
+                SectionEvent::Field(field) => 1 + VsfType::d(crate::types::Ascii::name(&field.name)).byte_len() + !field.values.is_empty() as usize,
+                SectionEvent::Value(value, place) => value.byte_len() + (place > 0) as usize,
+                SectionEvent::FieldEnd | SectionEvent::Close => 1,
+            };
+        }
+        len
+    }
+}
+
+/// A section being read: the field that holds it, the fields finished so far, and the field now open.
+struct ReadFrame {
+    name: String,
+    fields: Vec<VsfField>,
+    open: Option<VsfField>,
+}
+
+/// Read a nested section, the pointer just past its `[`. Called by the value parser. The sections nested inside it are named after the fields that hold them; its own name is left empty for the field reader that asked for the value to fill in ([`VsfField::parse`], the schema reader, the lazy walk).
+///
+/// The grammar is exact: `[` then fields, each `(` name `)` or `(` name `:` value {`,` value} `)`, then `]`, with nothing between. A value that is itself a section is read here, on the heap's stack of open sections, never by calling back into the value parser, so the depth of the input costs no stack; every other value goes to the value parser, which cannot reach a section (a renderable object reads its own values).
+// WHY/PROOF: every byte read here is untrusted file or network input. Each `.get` is the end-of-buffer test that turns a truncated or forged section into an Err instead of an out-of-bounds panic; the stack of open sections grows by one entry for each `[` the input holds, so its size is bounded by the input's own length.
+pub(crate) fn parse_nested(data: &[u8], ptr: &mut usize) -> Result<NestedSection, crate::decoding::traits::DecodeError> {
+    use crate::decoding::traits::DecodeError;
+    let eof = |what: &str| DecodeError::UnexpectedEofMsg(format!("nested section ends inside {what}"));
+    let mut stack: Vec<ReadFrame> = vec![ReadFrame { name: String::new(), fields: Vec::new(), open: None }];
+    loop {
+        let frame = stack.last_mut().expect("the section being read is on the stack");
+        let Some(field) = frame.open.as_mut() else {
+            // Between fields: a field opens or the section closes.
+            match data.get(*ptr) {
+                None => return Err(eof("a section")),
+                Some(b'(') => {
+                    *ptr += 1;
+                    let name = match crate::parse(data, ptr)? {
+                        VsfType::d(name) => name.into_string(),
+                        other => return Err(DecodeError::InvalidDataMsg(crate::type_mismatch_err!("nested section: expected a field name (d)", other))),
+                    };
+                    let mut field = VsfField { name, values: Vec::new() };
+                    match data.get(*ptr) {
+                        None => return Err(eof("a field")),
+                        Some(b')') => {
+                            *ptr += 1;
+                            frame.fields.push(field);
+                        }
+                        Some(b':') => {
+                            *ptr += 1;
+                            // The first value, or the `[` of a section that is the first value.
+                            match data.get(*ptr) {
+                                None => return Err(eof("a field")),
+                                Some(b'[') => {
+                                    *ptr += 1;
+                                    let name = field.name.clone();
+                                    frame.open = Some(field);
+                                    stack.push(ReadFrame { name, fields: Vec::new(), open: None });
+                                }
+                                Some(_) => {
+                                    field.values.push(crate::parse(data, ptr)?);
+                                    frame.open = Some(field);
+                                }
+                            }
+                        }
+                        Some(&other) => return Err(DecodeError::InvalidDataMsg(format!("nested section: expected ':' or ')' after a field name at {}, found byte {other}", *ptr))),
+                    }
+                }
+                Some(b']') => {
+                    *ptr += 1;
+                    let done = stack.pop().expect("the section being read is on the stack");
+                    let section = NestedSection::new(VsfSection { name: done.name, fields: done.fields, length_hint: None, count_hint: None });
+                    match stack.last_mut() {
+                        None => return Ok(section),
+                        Some(parent) => parent.open.as_mut().expect("a nested section was opened inside a field").values.push(VsfType::section(section)),
+                    }
+                }
+                Some(&other) => return Err(DecodeError::InvalidDataMsg(format!("nested section: expected '(' or ']' at {}, found byte {other}", *ptr))),
+            }
+            continue;
+        };
+        // After a value: another follows, or the field closes.
+        match data.get(*ptr) {
+            None => return Err(eof("a field")),
+            Some(b')') => {
+                *ptr += 1;
+                let field = frame.open.take().expect("the field is open");
+                frame.fields.push(field);
+            }
+            Some(b',') => {
+                *ptr += 1;
+                match data.get(*ptr) {
+                    None => return Err(eof("a field")),
+                    Some(b'[') => {
+                        *ptr += 1;
+                        let name = field.name.clone();
+                        stack.push(ReadFrame { name, fields: Vec::new(), open: None });
+                    }
+                    Some(_) => field.values.push(crate::parse(data, ptr)?),
+                }
+            }
+            Some(&other) => return Err(DecodeError::InvalidDataMsg(format!("nested section: expected ',' or ')' after a value at {}, found byte {other}", *ptr))),
         }
     }
 }

@@ -9,6 +9,7 @@
 //! - WorldCoord: Dymaxion geographic coordinates
 
 pub mod eagle_time;
+pub mod floats;
 pub mod hashes;
 pub mod network;
 pub mod tensor;
@@ -31,6 +32,7 @@ pub use eagle_time::{
 pub use eagle_time::{set_leap_table, NtpTai};
 #[cfg(feature = "std")]
 pub use eagle_time::{eagle_time_nanos, eagle_time_oscillations};
+pub use floats::{F128, F16};
 pub use hashes::{Hb, Hi, Hp, Ht, WrongHash, HI, HP, HV};
 pub use network::{NaScheme, Ssid, WaAddress};
 pub use tensor::{BitPackedTensor, LayoutOrder, StridedTensor, Tensor};

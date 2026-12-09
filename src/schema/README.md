@@ -33,7 +33,7 @@ TypeConstraint provides category-based validation without duplicating types:
 TypeConstraint::AnyUnsigned    // Matches u0, u3-u7, u(...)
 TypeConstraint::AnySigned      // Matches i3-i7, i(...)
 TypeConstraint::AnyInteger     // Any unsigned or signed
-TypeConstraint::AnyFloat       // Matches f5, f6
+TypeConstraint::AnyFloat       // Matches f4, f5, f6, f7
 TypeConstraint::AnyNumeric     // Any integer or float
 TypeConstraint::AnyComplex     // Matches j5, j6, Spirix Circle types
 

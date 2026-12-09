@@ -166,6 +166,58 @@ impl SectionSchema {
         self
     }
 
+    /// Declare a kind of nested section: a field named as `schema` is, whose values are sections that conform to `schema`. The field may appear zero or more times, and each appearance may hold several sections; every one is validated against `schema`, which may declare nested kinds of its own.
+    ///
+    /// ```rust
+    /// use vsf::schema::{SectionSchema, TypeConstraint};
+    ///
+    /// let slot = SectionSchema::new("slot").field("handle_hash", TypeConstraint::Blake3Rolling);
+    /// let slots = SectionSchema::new("party_slots").nested(slot);
+    /// ```
+    pub fn nested(mut self, schema: SectionSchema) -> Self {
+        let name = schema.name.clone();
+        self.fields.push(FieldSchema::new(name, TypeConstraint::Section(Box::new(schema))));
+        self
+    }
+
+    /// Check a parsed section against this schema, nested sections included: every value of a known field against its constraint, every nested section against the schema declared for it, and every required field present. An unknown field (a nested section of an undeclared kind is one) is an error when `strict`, and is passed over otherwise.
+    ///
+    /// This descends one call for each level the SCHEMA declares, never for a level only the data has: a section nested under a field that declares none fails its constraint (or is an unknown field) without being entered. So the depth of hostile input costs no stack here.
+    pub fn check(&self, section: &crate::VsfSection, strict: bool) -> ValidationResult<()> {
+        for field in &section.fields {
+            let field_schema = match self.validate_field(&field.name) {
+                Ok(field_schema) => field_schema,
+                Err(e) if strict => return Err(e),
+                Err(_) => continue,
+            };
+            for value in &field.values {
+                match (&field_schema.constraint, value) {
+                    (TypeConstraint::Section(schema), VsfType::section(nested)) => schema.check(nested, strict)?,
+                    _ => field_schema.validate(value)?,
+                }
+            }
+        }
+        for field_schema in &self.fields {
+            if field_schema.required && !section.fields.iter().any(|f| f.name == field_schema.name) {
+                return Err(ValidationError::MissingField { section: self.name.clone(), field: field_schema.name.clone() });
+            }
+        }
+        Ok(())
+    }
+
+    /// Remove every field this schema does not know from `section` and from the sections nested in it, each by its own schema: what the forgiving reader does to a nested section, so what it hands back is safe to write again. Descends by the schema's depth, as [`Self::check`] does.
+    pub fn prune(&self, section: &mut crate::VsfSection) {
+        section.fields.retain(|f| self.fields.iter().any(|known| known.name == f.name));
+        for field in &mut section.fields {
+            let Some(TypeConstraint::Section(schema)) = self.fields.iter().find(|known| known.name == field.name).map(|known| &known.constraint) else { continue };
+            for value in &mut field.values {
+                if let VsfType::section(nested) = value {
+                    schema.prune(nested);
+                }
+            }
+        }
+    }
+
     /// Create a builder for this section
     pub fn build(&self) -> SectionBuilder {
         SectionBuilder::new(self.clone())
@@ -343,6 +395,51 @@ impl SectionBuilder {
         Ok(self)
     }
 
+    /// Nest a section built by its own schema's builder. `child`'s schema names the kind; this section's schema must declare that kind ([`SectionSchema::nested`]), and the child is checked against the DECLARED schema, strictly, so a child built from some other schema of the same name is refused unless it conforms. Appends: call it once for each nested section.
+    pub fn add_nested(self, child: SectionBuilder) -> ValidationResult<Self> {
+        let section = child.to_section()?;
+        self.add_nested_section(section)
+    }
+
+    /// Nest a [`crate::VsfSection`] under its own name, checked as [`Self::add_nested`] checks.
+    pub fn add_nested_section(mut self, section: crate::VsfSection) -> ValidationResult<Self> {
+        let field_schema = self.schema.validate_field(&section.name)?;
+        match &field_schema.constraint {
+            TypeConstraint::Section(schema) => schema.check(&section, true)?,
+            other => {
+                return Err(ValidationError::TypeConstraintViolation { constraint: other.description(), got: format!("a nested section '{}'", section.name) });
+            }
+        }
+        self.fields.push(FieldValue::single(section.name.clone(), VsfType::section(section.into())));
+        Ok(self)
+    }
+
+    /// Every section nested under `name`, in order.
+    pub fn get_nested(&self, name: &str) -> Vec<&crate::VsfSection> {
+        self.fields.iter().filter(|f| f.name == name).flat_map(|f| f.values.iter()).filter_map(VsfType::as_section).collect()
+    }
+
+    /// What this builder holds as a [`crate::VsfSection`], named as its schema is, once every required field is set.
+    pub fn to_section(&self) -> ValidationResult<crate::VsfSection> {
+        self.require()?;
+        Ok(crate::VsfSection {
+            name: self.schema.name.clone(),
+            fields: self.fields.iter().map(|f| crate::VsfField { name: f.name.clone(), values: f.values.clone() }).collect(),
+            length_hint: None,
+            count_hint: None,
+        })
+    }
+
+    /// Every required field of the schema is set.
+    fn require(&self) -> ValidationResult<()> {
+        for field_schema in &self.schema.fields {
+            if field_schema.required && !self.fields.iter().any(|f| f.name == field_schema.name) {
+                return Err(ValidationError::MissingField { section: self.schema.name.clone(), field: field_schema.name.clone() });
+            }
+        }
+        Ok(())
+    }
+
     /// Get a field by name (returns the vector of values)
     pub fn get(&self, name: &str) -> ValidationResult<&Vec<VsfType>> {
         self.fields
@@ -374,14 +471,7 @@ impl SectionBuilder {
     /// Encode to VSF bytes Format: [d"section_name" (d"field1":val1,val2) (d"field2") ...] Uses FieldValue.flatten() for each field
     pub fn encode(&self) -> ValidationResult<Vec<u8>> {
         // Check all required fields are set
-        for field_schema in &self.schema.fields {
-            if field_schema.required && !self.fields.iter().any(|f| f.name == field_schema.name) {
-                return Err(ValidationError::MissingField {
-                    section: self.schema.name.clone(),
-                    field: field_schema.name.clone(),
-                });
-            }
-        }
+        self.require()?;
 
         // Build the section bytes: the fields flattened first, then one buffer of the exact length (grown as it was filled, the closing ']' after a large field doubled it).
         let fields: Vec<Vec<u8>> = self.fields.iter().map(|f| f.flatten()).collect();
@@ -423,6 +513,7 @@ impl SectionBuilder {
     /// - Section name must match schema name
     /// - Each *known* field's values are validated against the schema's type constraints
     /// - Unknown fields are allowed and ignored (schema defines minimum requirements): their values are still parsed to advance the read pointer but are discarded, so a newer writer's extra field does not brick an older reader
+    /// - A nested section under a field declared with [`SectionSchema::nested`] is validated against that schema ([`SectionSchema::check`]), its own nested sections against theirs; its unknown fields are removed here and refused by [`SectionBuilder::parse_strict`]. A nested section of an undeclared kind is an unknown field
     ///
     /// # Use Cases
     /// - Type-safe applications with defined schemas
@@ -544,7 +635,7 @@ impl SectionBuilder {
                 // Parse comma-separated values
                 loop {
                     // Parse a value
-                    let value = parse(section_bytes, &mut ptr).map_err(|e| {
+                    let mut value = parse(section_bytes, &mut ptr).map_err(|e| {
                         ValidationError::Custom(format!(
                             "Failed to parse field '{}' value: {}",
                             field_name, e
@@ -552,8 +643,21 @@ impl SectionBuilder {
                     })?;
 
                     // Only validate values of KNOWN fields; unknown-field values are discarded.
+                    // A nested section is named by the field that holds it.
+                    if let VsfType::section(nested) = &mut value {
+                        nested.name = field_name.as_str().into();
+                    }
                     if let Some(field_schema) = known_field_schema {
-                        field_schema.validate(&value)?;
+                        // A nested section is held to the schema declared for its kind, all the way down: strictly when this parse is strict, and otherwise with its unknown fields removed, as this section's own are.
+                        match (&field_schema.constraint, &mut value) {
+                            (TypeConstraint::Section(nested_schema), VsfType::section(nested)) => {
+                                nested_schema.check(nested, strict)?;
+                                if !strict {
+                                    nested_schema.prune(nested);
+                                }
+                            }
+                            _ => field_schema.validate(&value)?,
+                        }
                         values.push(value);
                     }
 

@@ -310,6 +310,10 @@ impl FromVsfType for f32 {
         match vsf {
             VsfType::f5(v) => Ok(*v),
             VsfType::f6(v) => Ok(*v as f32),
+            // A half is always an f32 exactly.
+            VsfType::f4(v) => Ok(v.to_f32()),
+            // A quad only when an f32 holds exactly that number: nothing is rounded without the caller asking (`F128::to_f32`).
+            VsfType::f7(v) => v.try_to_f32().ok_or_else(|| ValidationError::Custom("f7 value is not exactly an f32".to_string())),
             _ => Err(ValidationError::Custom(format!(
                 "Cannot convert {} to f32",
                 vsf_type_name(vsf)
@@ -329,10 +333,48 @@ impl FromVsfType for f64 {
         match vsf {
             VsfType::f6(v) => Ok(*v),
             VsfType::f5(v) => Ok(*v as f64),
+            // A half is always an f64 exactly.
+            VsfType::f4(v) => Ok(v.to_f64()),
+            // A quad only when an f64 holds exactly that number: nothing is rounded without the caller asking (`F128::to_f64`).
+            VsfType::f7(v) => v.try_to_f64().ok_or_else(|| ValidationError::Custom("f7 value is not exactly an f64".to_string())),
             _ => Err(ValidationError::Custom(format!(
                 "Cannot convert {} to f64",
                 vsf_type_name(vsf)
             ))),
+        }
+    }
+}
+
+impl IntoVsfType for crate::types::F16 {
+    fn into_vsf_type(self) -> VsfType {
+        VsfType::f4(self)
+    }
+}
+
+impl FromVsfType for crate::types::F16 {
+    fn from_vsf_type(vsf: &VsfType) -> ValidationResult<Self> {
+        match vsf {
+            VsfType::f4(v) => Ok(*v),
+            _ => Err(ValidationError::Custom(format!("Cannot convert {} to F16", vsf_type_name(vsf)))),
+        }
+    }
+}
+
+impl IntoVsfType for crate::types::F128 {
+    fn into_vsf_type(self) -> VsfType {
+        VsfType::f7(self)
+    }
+}
+
+impl FromVsfType for crate::types::F128 {
+    fn from_vsf_type(vsf: &VsfType) -> ValidationResult<Self> {
+        match vsf {
+            VsfType::f7(v) => Ok(*v),
+            // Every narrower float is a quad exactly.
+            VsfType::f6(v) => Ok(crate::types::F128::from_f64(*v)),
+            VsfType::f5(v) => Ok(crate::types::F128::from_f32(*v)),
+            VsfType::f4(v) => Ok(crate::types::F128::from_f32(v.to_f32())),
+            _ => Err(ValidationError::Custom(format!("Cannot convert {} to F128", vsf_type_name(vsf)))),
         }
     }
 }

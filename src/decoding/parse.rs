@@ -126,6 +126,8 @@ pub fn parse(data: &[u8], pointer: &mut usize) -> Result<VsfType, DecodeError> {
         b'k' => parse_key(data, pointer),
         b'v' => parse_wrapped(data, pointer),
         b'{' => parse_opcode(data, pointer),
+        // A section as a value: read on an explicit stack, however deep the input nests.
+        b'[' => crate::file_format::parse_nested(data, pointer).map(VsfType::section),
         _ => Err(DecodeError::InvalidDataMsg(format!(
             "Invalid type marker: {}",
             type_byte as char

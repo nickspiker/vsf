@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Not published. Both additions below are bytes that 0.11.0 and 0.11.1 cannot read, so their honest `since` is the next format version; they are marked 11 here only because the compile-time gate allows nothing past `VSF_VERSION` and this change bumps nothing (the owner's call: a 0.12.0, or 11 as `kvr`/`kgr` stayed 10). Checked against the published 0.11.1: it verifies such a file, reads its header and its other sections, and refuses the section holding a nested section (`Invalid type marker: [`) or an `f4`/`f7` (`Invalid float size marker`); it never misreads one.
+
+### Nested sections (the owner, 2026-12-09: "VSF nested sections should be valid so add it to vsf!")
+
+- **A section is a value.** `(name:[(field:value)…])`: where a value goes, `[` fields `]` is a section named by the field that holds it (new variant `VsfType::section(NestedSection)`). A field may be repeated or hold several (`(slot:[…],[…])`); an empty one is written, as `[]`. A nested section has no table-of-contents entry and no name, count or length of its own. The grammar did not admit this before: `[` was not a value marker, and every section was a top-level body with a TOC entry (the `(name o b n)` "branch" in `file_format.rs`'s header comment was never built).
+- **Writing.** `VsfSection::add_nested_section(section)` (and `add_nested_section_as(name, section)`, `.nested(section)`); `VsfSection::encode_nested`. Reading: `nested_sections(name)`, `nested_section(name)`, `VsfType::as_section`. `VsfSection::parse`, `VsfField::parse`, the lazy walk (`container::skip`, `Document::fields`) and `VsfHeader::sections` read them wherever a value is read.
+- **Schemas.** `SectionSchema::nested(schema)` declares a nested kind (`TypeConstraint::Section`): zero or more, each validated against its own schema, which may declare kinds of its own. `SectionBuilder::add_nested(builder)`, `add_nested_section(section)`, `get_nested(name)`, `to_section()`; `SectionSchema::check(section, strict)` and `prune`. `parse_strict` refuses an undeclared nested kind, or an unknown field inside a declared one, at every level; `parse` drops them, as it drops unknown fields. A required field of a nested section is checked when the nested section is read or added.
+- **Hostile input.** Depth is bounded only by the input's length, and nothing recurses over the data: the reader keeps its open sections on a heap stack (one entry a `[`), and `NestedSection`'s `Clone`, `==`, `Debug` (one level) and `Drop`, the writer, `byte_len`, `since` and the inspector all run over `VsfSection::walk`, a flat iterator of `SectionEvent`s. Schema validation descends by the schema's depth, never the data's. Inside a nested section the grammar is exact (no stray bytes, no missing commas).
+- **Hashes unchanged.** A nested section's bytes are inside its parent's, so the file hash, the provenance hash, a section's content hash and every signature cover them with no new rule.
+- **`vsfinfo`** prints nested sections indented two spaces a level; past A#64 levels the indent stops growing and each line carries its depth.
+- **`#[derive(Vsf)]`** (the owner, 2026-12-09: "Def keep derive"): a field whose type is another derived struct is one nested section named by the field, `Option<T>` an optional one, `Vec<T>` a repeated one in order; plain `Vec<T>` stays repeated single-value fields. A present nested section that does not decode is an `Err` naming the path. New `from_section_strict` refuses undeclared fields and nested kinds at every level, the rule `parse_strict` has. The generated code calls this release's `VsfSection` API, so the two crates still go out together at one version.
+- Tests: `tests/nested_sections.rs` (13), three more in `tests/derive_codec.rs`, a `section` line in `tests/fixtures/since.txt`.
+
+### `f4` and `f7`: 16-bit and 128-bit IEEE floats (the owner, 2026-12-09)
+
+- `VsfType::f4(F16)` and `f7(F128)`, with tensors `t_f4`, `t_f7`, `q_f4`, `q_f7`. Wire: `f`, the digit, then 2 or 16 bytes, most significant first, as `f5` and `f6` are written.
+- **Carried as bits.** Stable Rust has no `f16` or `f128`, so `vsf::F16` holds a `u16` and `vsf::F128` a `u128` (`src/types/floats.rs`, no new dependency). A file round trip keeps every bit, a NaN's payload included. Widening is exact (`F16::to_f32`, `to_f64`, `F128::from_f32`, `from_f64`); narrowing rounds to nearest, ties to even (`F16::from_f32`, `from_f64`, `F128::to_f64`, `to_f32`), and the `try_` forms answer `None` in place of rounding. `==` is IEEE equality. No arithmetic.
+- `TypeConstraint::AnyFloat` (and `AnyNumeric`, the tensor constraints) take them; `f32`/`f64` read an `f4` always and an `f7` only when it is exactly that number; `F16` and `F128` implement `IntoVsfType`/`FromVsfType`; the inspector prints them. Renderable objects' `Num` and `Nums` do not take them.
+- Tests: `tests/float_widths.rs` (6), eight in `src/types/floats.rs` (the one conversion routine is checked against the compiler's own `f64 as f32` and `f32 as f64`), nine lines in `tests/fixtures/since.txt`.
+
 ## [0.11.1] - 2026-12-08 · format v11, the same wire bytes
 
 ### The std `x` codec links no codebook (2026-12-08)

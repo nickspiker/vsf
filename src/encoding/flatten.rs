@@ -168,10 +168,24 @@ impl VsfType {
             }
 
             // ==================== IEEE FLOATS ====================
+            VsfType::f4(value) => {
+                let bytes = value.to_bits().to_be_bytes();
+                vec![b'f', b'4', bytes[0], bytes[1]]
+            }
+
             VsfType::f5(value) => {
                 let bytes = value.to_be_bytes();
                 vec![b'f', b'5', bytes[0], bytes[1], bytes[2], bytes[3]]
             }
+
+            VsfType::f7(value) => {
+                let mut flat = vec![b'f', b'7'];
+                flat.extend_from_slice(&value.to_bits().to_be_bytes());
+                flat
+            }
+
+            // ==================== NESTED SECTION ====================
+            VsfType::section(nested) => nested.encode_nested(),
 
             VsfType::f6(value) => {
                 let bytes = value.to_be_bytes();
@@ -1273,6 +1287,22 @@ impl VsfType {
             }
 
             // Float tensors
+            VsfType::t_f4(tensor) => {
+                let mut flat = tensor_head(&tensor.shape, b'f', b'4');
+                for &value in &tensor.data {
+                    flat.extend_from_slice(&value.to_bits().to_be_bytes());
+                }
+                flat
+            }
+
+            VsfType::t_f7(tensor) => {
+                let mut flat = tensor_head(&tensor.shape, b'f', b'7');
+                for &value in &tensor.data {
+                    flat.extend_from_slice(&value.to_bits().to_be_bytes());
+                }
+                flat
+            }
+
             VsfType::t_f5(tensor) => {
                 let mut flat = tensor_head(&tensor.shape, b'f', b'5');
                 for &value in &tensor.data {
@@ -1504,6 +1534,40 @@ impl VsfType {
                 }
                 for &value in &tensor.data {
                     flat.extend_from_slice(&value.to_be_bytes());
+                }
+                flat
+            }
+
+            VsfType::q_f4(tensor) => {
+                let mut flat = vec![b'q'];
+                flat.extend_from_slice(&tensor.ndim().encode_number());
+                flat.push(b'f');
+                flat.push(b'4');
+                for &dim in &tensor.shape {
+                    flat.extend_from_slice(&dim.encode_number());
+                }
+                for &stride in &tensor.stride {
+                    flat.extend_from_slice(&stride.encode_number());
+                }
+                for &value in &tensor.data {
+                    flat.extend_from_slice(&value.to_bits().to_be_bytes());
+                }
+                flat
+            }
+
+            VsfType::q_f7(tensor) => {
+                let mut flat = vec![b'q'];
+                flat.extend_from_slice(&tensor.ndim().encode_number());
+                flat.push(b'f');
+                flat.push(b'7');
+                for &dim in &tensor.shape {
+                    flat.extend_from_slice(&dim.encode_number());
+                }
+                for &stride in &tensor.stride {
+                    flat.extend_from_slice(&stride.encode_number());
+                }
+                for &value in &tensor.data {
+                    flat.extend_from_slice(&value.to_bits().to_be_bytes());
                 }
                 flat
             }
@@ -4201,7 +4265,10 @@ impl VsfType {
             VsfType::i7(_) => 1 + encoded_i128_len(),           // 'i' + encoded i128
 
             // ==================== FLOATS ====================
+            VsfType::f4(_) => 4,  // 'f' + '4' + 2 bytes
             VsfType::f5(_) => 6,  // 'f' + '5' + 4 bytes
+            VsfType::f7(_) => 18, // 'f' + '7' + 16 bytes
+            VsfType::section(nested) => nested.nested_len(),
             VsfType::f6(_) => 10, // 'f' + '6' + 8 bytes
 
             // ==================== COMPLEX ====================

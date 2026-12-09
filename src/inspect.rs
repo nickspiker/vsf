@@ -884,6 +884,8 @@ fn tensor_variant_literal(vsf: &VsfType) -> Option<String> {
         VsfType::t_i5(t) => tensor_literal(t, "i", "5", col_sint(), "i32", el_display),
         VsfType::t_i6(t) => tensor_literal(t, "i", "6", col_sint(), "i64", el_display),
         VsfType::t_i7(t) => tensor_literal(t, "i", "7", col_sint(), "i128", el_display),
+        VsfType::t_f4(t) => tensor_literal(t, "f", "4", col_float(), "f16", el_float),
+        VsfType::t_f7(t) => tensor_literal(t, "f", "7", col_float(), "f128", el_float),
         VsfType::t_f5(t) => tensor_literal(t, "f", "5", col_float(), "f32", el_float),
         VsfType::t_f6(t) => tensor_literal(t, "f", "6", col_float(), "f64", el_float),
         VsfType::t_j5(t) => tensor_literal(t, "j", "5", col_float(), "complex f32", el_complex),
@@ -899,6 +901,8 @@ fn tensor_variant_literal(vsf: &VsfType) -> Option<String> {
         VsfType::q_i5(t) => tensor_literal(t, "i", "5", col_sint(), "i32", el_display),
         VsfType::q_i6(t) => tensor_literal(t, "i", "6", col_sint(), "i64", el_display),
         VsfType::q_i7(t) => tensor_literal(t, "i", "7", col_sint(), "i128", el_display),
+        VsfType::q_f4(t) => tensor_literal(t, "f", "4", col_float(), "f16", el_float),
+        VsfType::q_f7(t) => tensor_literal(t, "f", "7", col_float(), "f128", el_float),
         VsfType::q_f5(t) => tensor_literal(t, "f", "5", col_float(), "f32", el_float),
         VsfType::q_f6(t) => tensor_literal(t, "f", "6", col_float(), "f64", el_float),
         VsfType::q_j5(t) => tensor_literal(t, "j", "5", col_float(), "complex f32", el_complex),
@@ -1244,6 +1248,63 @@ fn opcode_hint(a: u8, b: u8) -> Option<&'static str> {
 /// - `l3{7}"message"` for an ASCII string
 /// - `d3{5}"error"` for a dictionary key
 /// - `u3{42}` for an unsigned int
+/// A nested section in notation, one field a line, each level of nesting indented two more spaces under the `[` that opens it:
+/// ```text
+/// [
+///   (d⦉4⦊port : u4⦉41641⦊)
+///   (d⦉4⦊slot : [
+///     (d⦉4⦊name : …)
+///   ])
+/// ]
+/// ```
+/// Built from the section's flat walk, so a section nested as deep as its file is long prints without recursion. Past A#64 levels the indent stops growing and each line carries its depth as `⟨depth⟩`.
+fn section_literal(section: &crate::file_format::VsfSection) -> String {
+    use crate::file_format::SectionEvent;
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    let mut depth = 0usize;
+    // Two spaces a level while a line can still be read that way; past that the indent stops growing and the line says its depth, so a section nested as deep as its file is long prints in space proportional to the file, not to its square.
+    const READABLE: usize = 1 << 6;
+    let indent = |depth: usize| if depth < READABLE { "  ".repeat(depth) } else { format!("{}⟨{}⟩ ", "  ".repeat(READABLE), depth) };
+    for event in section.walk() {
+        match event {
+            SectionEvent::Open(_, place) => {
+                if place > 0 {
+                    line.push_str(&tc(", ", col_tree()).to_string());
+                }
+                line.push_str(&tc("[", col_tree()).to_string());
+                lines.push(core::mem::take(&mut line));
+                depth += 1;
+            }
+            SectionEvent::Field(field) => {
+                line.push_str(&indent(depth));
+                line.push_str(&tc("(", col_tree()).to_string());
+                line.push_str(&format_value_literal(&VsfType::d(crate::types::Ascii::name(&field.name))));
+                if !field.values.is_empty() {
+                    line.push_str(&format!(" {} ", tc(":", col_tree())));
+                }
+            }
+            SectionEvent::Value(value, place) => {
+                if place > 0 {
+                    line.push_str(&tc(", ", col_tree()).to_string());
+                }
+                line.push_str(&format_value_literal(value).replace('\n', &format!("\n{}", indent(depth + 1))));
+            }
+            SectionEvent::FieldEnd => {
+                line.push_str(&tc(")", col_tree()).to_string());
+                lines.push(core::mem::take(&mut line));
+            }
+            SectionEvent::Close => {
+                depth -= 1;
+                line.push_str(&indent(depth));
+                line.push_str(&tc("]", col_tree()).to_string());
+            }
+        }
+    }
+    lines.push(line);
+    lines.join("\n")
+}
+
 pub fn format_value_literal(vsf: &VsfType) -> String {
     if let Some(tensor) = tensor_variant_literal(vsf) {
         return tensor;
@@ -1392,7 +1453,24 @@ pub fn format_value_literal(vsf: &VsfType) -> String {
             tc("⦊", col_punct())
         ),
 
-        // Floats: amber
+        // Floats: amber. A half prints exactly (every binary16 is an f32); a quad prints as its nearest f64, with its bits beside it when that is not the same number.
+        VsfType::f4(v) => format!(
+            "{}{}{}{}{}",
+            trc("f", col_float()),
+            tc("4", col_punct()),
+            tc("⦉", col_punct()),
+            format!("{:?}", v).white(),
+            tc("⦊", col_punct())
+        ),
+        VsfType::f7(v) => format!(
+            "{}{}{}{}{}",
+            trc("f", col_float()),
+            tc("7", col_punct()),
+            tc("⦉", col_punct()),
+            format!("{:?}", v).white(),
+            tc("⦊", col_punct())
+        ),
+        VsfType::section(nested) => section_literal(nested),
         VsfType::f5(v) => format!(
             "{}{}{}{}{}",
             trc("f", col_float()),
@@ -2118,6 +2196,9 @@ pub fn format_value(vsf: &VsfType) -> String {
         VsfType::i5(v) => format!("{}", v),
         VsfType::i6(v) => format!("{}", v),
         VsfType::i7(v) => format!("{}", v),
+        VsfType::f4(v) => format!("{:?}", v),
+        VsfType::f7(v) => format!("{:?}", v),
+        VsfType::section(nested) => format!("[{} {}]", nested.fields.len(), if nested.fields.len() == 1 { "field" } else { "fields" }),
         VsfType::f5(v) => format!("{:.4}", v),
         VsfType::f6(v) => format!("{:.8}", v),
         VsfType::x(s) => format!("\"{}\"", display_x_value(s)),

@@ -21,7 +21,7 @@ pub enum TypeConstraint {
     AnySigned,
     /// Any integer type (unsigned or signed)
     AnyInteger,
-    /// Any float type (f5, f6)
+    /// Any float type (f4, f5, f6, f7)
     AnyFloat,
     /// Any numeric type (integer or float)
     AnyNumeric,
@@ -127,6 +127,10 @@ pub enum TypeConstraint {
     /// Any wrapped data (v)
     AnyWrapped,
 
+    // === NESTED SECTIONS ===
+    /// A nested section (a section as the field's value) that conforms to this schema. Declared with [`crate::schema::SectionSchema::nested`]; a field under it may be repeated, or hold several, zero or more times.
+    Section(Box<crate::schema::SectionSchema>),
+
     // === COMPOSITE CONSTRAINTS ===
     /// Value must match ANY of these constraints (OR)
     OneOf(Vec<TypeConstraint>),
@@ -189,7 +193,7 @@ impl TypeConstraint {
                     || TypeConstraint::AnySigned.matches(value)
             }
 
-            TypeConstraint::AnyFloat => matches!(value, VsfType::f5(_) | VsfType::f6(_)),
+            TypeConstraint::AnyFloat => matches!(value, VsfType::f4(_) | VsfType::f5(_) | VsfType::f6(_) | VsfType::f7(_)),
 
             TypeConstraint::AnyNumeric => {
                 TypeConstraint::AnyInteger.matches(value) || TypeConstraint::AnyFloat.matches(value)
@@ -281,7 +285,9 @@ impl TypeConstraint {
                         | VsfType::t_i5(_)
                         | VsfType::t_i6(_)
                         | VsfType::t_i7(_)
+                        | VsfType::t_f4(_)
                         | VsfType::t_f5(_)
+                        | VsfType::t_f7(_)
                         | VsfType::t_f6(_)
                         | VsfType::t_j5(_)
                         | VsfType::t_j6(_)
@@ -305,7 +311,9 @@ impl TypeConstraint {
                         | VsfType::q_i5(_)
                         | VsfType::q_i6(_)
                         | VsfType::q_i7(_)
+                        | VsfType::q_f4(_)
                         | VsfType::q_f5(_)
+                        | VsfType::q_f7(_)
                         | VsfType::q_f6(_)
                         | VsfType::q_j5(_)
                         | VsfType::q_j6(_)
@@ -391,6 +399,9 @@ impl TypeConstraint {
 
             TypeConstraint::AnyWrapped => matches!(value, VsfType::v(_, _)),
 
+            // Unknown fields inside are tolerated here, as `SectionBuilder::parse` tolerates them; the strict readers call `SectionSchema::check` themselves.
+            TypeConstraint::Section(schema) => value.as_section().is_some_and(|section| schema.check(section, false).is_ok()),
+
             TypeConstraint::OneOf(constraints) => constraints.iter().any(|c| c.matches(value)),
 
             TypeConstraint::AllOf(constraints) => constraints.iter().all(|c| c.matches(value)),
@@ -408,7 +419,7 @@ impl TypeConstraint {
             TypeConstraint::AnyUnsigned => "any unsigned integer".into(),
             TypeConstraint::AnySigned => "any signed integer".into(),
             TypeConstraint::AnyInteger => "any integer".into(),
-            TypeConstraint::AnyFloat => "any float (f5/f6)".into(),
+            TypeConstraint::AnyFloat => "any float (f4/f5/f6/f7)".into(),
             TypeConstraint::AnyNumeric => "any numeric type".into(),
             TypeConstraint::AnyComplex => "any complex number".into(),
             TypeConstraint::AnyEagleTime => "Eagle Time (any backing)".into(),
@@ -455,6 +466,7 @@ impl TypeConstraint {
             TypeConstraint::Ssid => "a WiFi network's name (nw)".into(),
             TypeConstraint::Wrapped(enc) => format!("wrapped data (encoding {})", enc),
             TypeConstraint::AnyWrapped => "any wrapped data".into(),
+            TypeConstraint::Section(schema) => format!("a nested section '{}'", schema.name),
             TypeConstraint::OneOf(constraints) => {
                 let descs: Vec<String> = constraints.iter().map(|c| c.description()).collect();
                 format!("one of [{}]", descs.join(", "))

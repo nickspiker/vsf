@@ -155,6 +155,8 @@ pub fn parse_tensor(data: &[u8], pointer: &mut usize) -> Result<VsfType, DecodeE
                 ))),
             },
             b'f' => match elem_size {
+                b'4' => parse_vector_data_f16(data, pointer, count),
+                b'7' => parse_vector_data_f128(data, pointer, count),
                 b'5' => parse_vector_data_f32(data, pointer, count),
                 b'6' => parse_vector_data_f64(data, pointer, count),
                 _ => Err(DecodeError::InvalidDataMsg(format!(
@@ -203,6 +205,8 @@ pub fn parse_tensor(data: &[u8], pointer: &mut usize) -> Result<VsfType, DecodeE
             ))),
         },
         b'f' => match elem_size {
+            b'4' => parse_tensor_data_f16(data, pointer, shape, total_elements),
+            b'7' => parse_tensor_data_f128(data, pointer, shape, total_elements),
             b'5' => parse_tensor_data_f32(data, pointer, shape, total_elements),
             b'6' => parse_tensor_data_f64(data, pointer, shape, total_elements),
             _ => Err(DecodeError::InvalidDataMsg(format!(
@@ -368,6 +372,8 @@ pub fn parse_strided_tensor(data: &[u8], pointer: &mut usize) -> Result<VsfType,
             ))),
         },
         b'f' => match elem_size {
+            b'4' => parse_strided_tensor_data_f16(data, pointer, shape, stride, total_elements),
+            b'7' => parse_strided_tensor_data_f128(data, pointer, shape, stride, total_elements),
             b'5' => parse_strided_tensor_data_f32(data, pointer, shape, stride, total_elements),
             b'6' => parse_strided_tensor_data_f64(data, pointer, shape, stride, total_elements),
             _ => Err(DecodeError::InvalidDataMsg(format!(
@@ -887,6 +893,199 @@ pub fn parse_tensor_data_i128(
 }
 
 // Floats
+// f4 and f7 elements: the carriers' bits, big-endian, read as the f32 and f64 elements are.
+pub fn parse_tensor_data_f16(
+    data: &[u8],
+    pointer: &mut usize,
+    shape: Vec<usize>,
+    total_elements: usize,
+) -> Result<VsfType, DecodeError> {
+    let byte_count = crate::decoding::helpers::elements_bytes(total_elements, 2)?;
+    if crate::decoding::helpers::short(data, *pointer, byte_count) {
+        return Err(DecodeError::UnexpectedEofMsg(
+            "Not enough data for f16 tensor".into(),
+        ));
+    }
+
+    let mut values = Vec::with_capacity(total_elements);
+    for _ in 0..total_elements {
+        let val = crate::types::F16(u16::from_be_bytes([
+            data[*pointer],
+            data[*pointer + 1],
+        ]));
+        values.push(val);
+        *pointer += 2;
+    }
+    Ok(VsfType::t_f4(Tensor::new(shape, values)))
+}
+
+pub fn parse_tensor_data_f128(
+    data: &[u8],
+    pointer: &mut usize,
+    shape: Vec<usize>,
+    total_elements: usize,
+) -> Result<VsfType, DecodeError> {
+    let byte_count = crate::decoding::helpers::elements_bytes(total_elements, 16)?;
+    if crate::decoding::helpers::short(data, *pointer, byte_count) {
+        return Err(DecodeError::UnexpectedEofMsg(
+            "Not enough data for f128 tensor".into(),
+        ));
+    }
+
+    let mut values = Vec::with_capacity(total_elements);
+    for _ in 0..total_elements {
+        let val = crate::types::F128(u128::from_be_bytes([
+            data[*pointer],
+            data[*pointer + 1],
+            data[*pointer + 2],
+            data[*pointer + 3],
+            data[*pointer + 4],
+            data[*pointer + 5],
+            data[*pointer + 6],
+            data[*pointer + 7],
+            data[*pointer + 8],
+            data[*pointer + 9],
+            data[*pointer + 10],
+            data[*pointer + 11],
+            data[*pointer + 12],
+            data[*pointer + 13],
+            data[*pointer + 14],
+            data[*pointer + 15],
+        ]));
+        values.push(val);
+        *pointer += 16;
+    }
+    Ok(VsfType::t_f7(Tensor::new(shape, values)))
+}
+
+pub fn parse_vector_data_f16(
+    data: &[u8],
+    pointer: &mut usize,
+    count: usize,
+) -> Result<VsfType, DecodeError> {
+    let byte_count = crate::decoding::helpers::elements_bytes(count, 2)?;
+    if crate::decoding::helpers::short(data, *pointer, byte_count) {
+        return Err(DecodeError::UnexpectedEofMsg(
+            "Not enough data for f16 vector".into(),
+        ));
+    }
+
+    let mut values = Vec::with_capacity(count);
+    for _ in 0..count {
+        let value = crate::types::F16(u16::from_be_bytes([
+            data[*pointer],
+            data[*pointer + 1],
+        ]));
+        values.push(value);
+        *pointer += 2;
+    }
+    Ok(VsfType::t_f4(Tensor { shape: vec![count], data: values }))
+}
+
+pub fn parse_vector_data_f128(
+    data: &[u8],
+    pointer: &mut usize,
+    count: usize,
+) -> Result<VsfType, DecodeError> {
+    let byte_count = crate::decoding::helpers::elements_bytes(count, 16)?;
+    if crate::decoding::helpers::short(data, *pointer, byte_count) {
+        return Err(DecodeError::UnexpectedEofMsg(
+            "Not enough data for f128 vector".into(),
+        ));
+    }
+
+    let mut values = Vec::with_capacity(count);
+    for _ in 0..count {
+        let value = crate::types::F128(u128::from_be_bytes([
+            data[*pointer],
+            data[*pointer + 1],
+            data[*pointer + 2],
+            data[*pointer + 3],
+            data[*pointer + 4],
+            data[*pointer + 5],
+            data[*pointer + 6],
+            data[*pointer + 7],
+            data[*pointer + 8],
+            data[*pointer + 9],
+            data[*pointer + 10],
+            data[*pointer + 11],
+            data[*pointer + 12],
+            data[*pointer + 13],
+            data[*pointer + 14],
+            data[*pointer + 15],
+        ]));
+        values.push(value);
+        *pointer += 16;
+    }
+    Ok(VsfType::t_f7(Tensor { shape: vec![count], data: values }))
+}
+
+pub fn parse_strided_tensor_data_f16(
+    data: &[u8],
+    pointer: &mut usize,
+    shape: Vec<usize>,
+    stride: Vec<usize>,
+    total_elements: usize,
+) -> Result<VsfType, DecodeError> {
+    let byte_count = crate::decoding::helpers::elements_bytes(total_elements, 2)?;
+    if crate::decoding::helpers::short(data, *pointer, byte_count) {
+        return Err(DecodeError::UnexpectedEofMsg(
+            "Not enough data for strided f16 tensor".into(),
+        ));
+    }
+
+    let mut values = Vec::with_capacity(total_elements);
+    for _ in 0..total_elements {
+        let val = crate::types::F16(u16::from_be_bytes([
+            data[*pointer],
+            data[*pointer + 1],
+        ]));
+        values.push(val);
+        *pointer += 2;
+    }
+    Ok(VsfType::q_f4(StridedTensor::new(shape, stride, values)))
+}
+
+pub fn parse_strided_tensor_data_f128(
+    data: &[u8],
+    pointer: &mut usize,
+    shape: Vec<usize>,
+    stride: Vec<usize>,
+    total_elements: usize,
+) -> Result<VsfType, DecodeError> {
+    let byte_count = crate::decoding::helpers::elements_bytes(total_elements, 16)?;
+    if crate::decoding::helpers::short(data, *pointer, byte_count) {
+        return Err(DecodeError::UnexpectedEofMsg(
+            "Not enough data for strided f128 tensor".into(),
+        ));
+    }
+
+    let mut values = Vec::with_capacity(total_elements);
+    for _ in 0..total_elements {
+        let val = crate::types::F128(u128::from_be_bytes([
+            data[*pointer],
+            data[*pointer + 1],
+            data[*pointer + 2],
+            data[*pointer + 3],
+            data[*pointer + 4],
+            data[*pointer + 5],
+            data[*pointer + 6],
+            data[*pointer + 7],
+            data[*pointer + 8],
+            data[*pointer + 9],
+            data[*pointer + 10],
+            data[*pointer + 11],
+            data[*pointer + 12],
+            data[*pointer + 13],
+            data[*pointer + 14],
+            data[*pointer + 15],
+        ]));
+        values.push(val);
+        *pointer += 16;
+    }
+    Ok(VsfType::q_f7(StridedTensor::new(shape, stride, values)))
+}
+
 pub fn parse_tensor_data_f32(
     data: &[u8],
     pointer: &mut usize,

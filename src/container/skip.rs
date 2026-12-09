@@ -107,7 +107,11 @@ pub fn skip_field(data: &[u8], ptr: &mut usize) -> Result<FieldSpan, DecodeError
                 }
                 Some(_) => {
                     let start = *ptr;
-                    let kind = skip_value(data, ptr)?;
+                    let mut kind = skip_value(data, ptr)?;
+                    // A nested section is named by the field that holds it. It is small data beside a plane, so it is parsed whole, bulk values inside it included.
+                    if let ValueKind::Other(VsfType::section(nested)) = &mut kind {
+                        nested.name = name.clone();
+                    }
                     values.push(ValueSpan { start, end: *ptr, kind });
                 }
             }

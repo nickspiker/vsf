@@ -72,7 +72,7 @@ use super::renderable::{Button, Ellipse, Gradient, Grid, Image, Input, Node, Nur
 /// ## Primitives
 /// - `u0`, `u`, `u3`-`u7`: Unsigned integers (bool, auto, u8, u16, u32, u64, u128)
 /// - `i`, `i3`-`i7`: Signed integers (auto, i8, i16, i32, i64, i128)
-/// - `f5`, `f6`: IEEE 754 floats (f32, f64)
+/// - `f4`, `f5`, `f6`, `f7`: IEEE 754 floats (binary16 as `F16`, f32, f64, binary128 as `F128`)
 /// - `j5`, `j6`: IEEE 754 complex (Complex<f32>, Complex<f64>)
 ///
 /// ## Spirix Types
@@ -84,7 +84,7 @@ use super::renderable::{Button, Ellipse, Gradient, Grid, Image, Input, Node, Nur
 /// - `q_*`: Strided tensors (explicit stride, any dimensions)
 ///
 /// Element types supported in tensors:
-/// - Primitives: u0, u3-u7, i3-i7, f5-f6, j5-j6
+/// - Primitives: u0, u3-u7, i3-i7, f4-f7, j5-j6
 /// - Spirix: s33-s77, c33-c77 (common types)
 ///
 /// ## Text Types
@@ -241,8 +241,13 @@ pub enum VsfType {
     i7(i128), // 128-bit signed
 
     // ==================== IEEE FLOATS ====================
+    f4(crate::types::F16), // 16-bit float (IEEE binary16), carried as its bits
     f5(f32), // 32-bit float
     f6(f64), // 64-bit float
+    f7(crate::types::F128), // 128-bit float (IEEE binary128), carried as its bits
+
+    // ==================== NESTED SECTION ====================
+    section(crate::file_format::NestedSection), // A section as a value of a field: wire `[` fields `]`, named by the field that holds it
 
     // ==================== IEEE COMPLEX ====================
     j5(Complex<f32>), // Complex<f32>
@@ -562,8 +567,10 @@ pub enum VsfType {
     t_i5(Tensor<i32>),
     t_i6(Tensor<i64>),
     t_i7(Tensor<i128>),
+    t_f4(Tensor<crate::types::F16>),
     t_f5(Tensor<f32>),
     t_f6(Tensor<f64>),
+    t_f7(Tensor<crate::types::F128>),
     t_j5(Tensor<Complex<f32>>),
     t_j6(Tensor<Complex<f64>>),
 
@@ -692,8 +699,10 @@ pub enum VsfType {
     q_i5(StridedTensor<i32>),
     q_i6(StridedTensor<i64>),
     q_i7(StridedTensor<i128>),
+    q_f4(StridedTensor<crate::types::F16>),
     q_f5(StridedTensor<f32>),
     q_f6(StridedTensor<f64>),
+    q_f7(StridedTensor<crate::types::F128>),
     q_j5(StridedTensor<Complex<f32>>),
     q_j6(StridedTensor<Complex<f64>>),
 
@@ -1224,6 +1233,14 @@ impl VsfType {
                 "Cannot check truthiness of non-numeric type",
                 self
             )),
+        }
+    }
+
+    /// The section this value is, when it is a nested section.
+    pub fn as_section(&self) -> Option<&crate::file_format::VsfSection> {
+        match self {
+            VsfType::section(nested) => Some(nested),
+            _ => None,
         }
     }
 

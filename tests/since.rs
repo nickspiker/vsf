@@ -82,7 +82,9 @@ fn samples() -> Vec<(String, VsfType)> {
     add("i5", VsfType::i5(-2_000_000_000));
     add("i6", VsfType::i6(-0x0123_4567_89ab_cdef));
     add("i7", VsfType::i7(-0x0123_4567_89ab_cdef_fedc_ba98_7654_3210));
+    add("f4", VsfType::f4(vsf::F16::from_bits(0xBE00)));
     add("f5", VsfType::f5(-1.5));
+    add("f7", VsfType::f7(vsf::F128::from_bits(0x4000_921F_B544_42D1_8469_898C_C517_01B8)));
     add("f6", VsfType::f6(std::f64::consts::PI));
     add("j5", VsfType::j5(num_complex::Complex::new(1.5, -2.5)));
     add("j6", VsfType::j6(num_complex::Complex::new(-0.25, 4.0)));
@@ -103,6 +105,18 @@ fn samples() -> Vec<(String, VsfType)> {
     add("wa", VsfType::wa(WaAddress::new().with_line1("1 Queen Street").with_city("Auckland")));
     add("wl", VsfType::wl(Language::new(*b"spa").with_script(215).with_region(724)));
     add("wl/bare", VsfType::wl(Language::new(*b"eng")));
+
+    // A section as a value: a flag, a field of two values, and a section nested in it under a repeated name, one of them empty
+    {
+        let mut inner = vsf::VsfSection::new("slot");
+        inner.add_field("port", VsfType::u4(41641));
+        let mut outer = vsf::VsfSection::new("slots");
+        outer.add_flag("open");
+        outer.add_field_multi("size", vec![VsfType::u3(3), VsfType::u3(4)]);
+        outer.add_nested_section(inner);
+        outer.add_nested_section(vsf::VsfSection::new("slot"));
+        add("section", VsfType::section(outer.into()));
+    }
 
     // Wrapped data
     add("v", VsfType::v(b'b', bytes(40)));
@@ -144,7 +158,9 @@ fn samples() -> Vec<(String, VsfType)> {
         t_i5 q_i5 [-1i32, 2, i32::MIN, i32::MAX];
         t_i6 q_i6 [-1i64, 2, i64::MIN, i64::MAX];
         t_i7 q_i7 [-1i128, 2, i128::MIN, i128::MAX];
+        t_f4 q_f4 [vsf::F16::from_bits(0xBE00), vsf::F16::from_bits(0x3400), vsf::F16::from_bits(0x0001), vsf::F16::from_bits(0x7BFF)];
         t_f5 q_f5 [-1.5f32, 0.25, 1e-7, 3.0e9];
+        t_f7 q_f7 [vsf::F128::from_f64(-1.5), vsf::F128::from_f64(0.25), vsf::F128::from_bits(1), vsf::F128::from_bits(0x7FFE_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF)];
         t_f6 q_f6 [-1.5f64, 0.25, 1e-300, 3.0e300];
         t_j5 q_j5 [num_complex::Complex::new(1.0f32, -1.0), num_complex::Complex::new(0.5, 0.25), num_complex::Complex::new(-2.0, 0.0), num_complex::Complex::new(0.0, 3.0)];
         t_j6 q_j6 [num_complex::Complex::new(1.0f64, -1.0), num_complex::Complex::new(0.5, 0.25), num_complex::Complex::new(-2.0, 0.0), num_complex::Complex::new(0.0, 3.0)];

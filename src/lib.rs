@@ -19,7 +19,7 @@
 //!
 //! ### Primitives
 //! - **Integers**: `u0`-`u7` (unsigned), `i3`-`i7` (signed)
-//! - **IEEE Floats**: `f5` (f32), `f6` (f64)
+//! - **IEEE Floats**: `f4` (binary16, as `F16`), `f5` (f32), `f6` (f64), `f7` (binary128, as `F128`)
 //! - **IEEE Complex**: `j5` (Complex<f32>), `j6` (Complex<f64>)
 //! - **Spirix**: `s33`-`s77` (Scalar), `c33`-`c77` (Circle)
 //!
@@ -427,6 +427,7 @@ pub use logging::install_log_bridge;
 
 // Re-export main types
 pub use types::{Hb, Hi, Hp, Ht, WrongHash, HI, HP, HV};
+pub use types::{F128, F16};
 pub use types::{
     datetime_to_eagle_time, Ascii, NotAscii, Ssid, BitPackedTensor, EagleTime, EtType, LayoutOrder, NaScheme,
     Language, StridedTensor, Tensor, VsfType, WaAddress, WorldCell, WorldCoord, OSCILLATIONS_PER_SECOND,
@@ -444,7 +445,7 @@ pub use encoding::{EncodeNumber, EncodeNumberInclusive};
 pub use decoding::parse;
 
 // Re-export file format and builder
-pub use file_format::{validate_name, HeaderField, VsfField, VsfHeader, VsfSection};
+pub use file_format::{validate_name, HeaderField, NestedSection, SectionEvent, SectionWalk, VsfField, VsfHeader, VsfSection};
 pub use container::{ByteSource, Document};
 pub use vsf_builder::{SectionMeta, VsfBuilder};
 

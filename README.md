@@ -71,12 +71,12 @@ Every value is `⦉letter(s)⦊⦉size⦊⦉data⦊`. The letters say the type. 
 | `a` to `z` | 0x61 to 0x7A | named family member |
 
 ```
-u3  u6  f5  f6  i4  s44  c55     sized primitives
+u3  u6  f4  f5  f6  f7  i4  s44  c55     sized primitives
 hp  hb  ge  ke  na  nh  wa       family members
 d   o   l   x   a   e   w   v    single-letter types
 ```
 
-`f5`/`f6` are 32- and 64-bit IEEE floats, `j5`/`j6` complex, `s44` a Spirix scalar with a 16-bit fraction and 16-bit exponent, and so on.
+`f4`/`f5`/`f6`/`f7` are 16-, 32-, 64- and 128-bit IEEE floats (the digit is log2 of the width; Rust has no stable `f16` or `f128`, so `f4` and `f7` are carried as their bits in `vsf::F16` and `vsf::F128`, with conversions that say when they round), `j5`/`j6` complex, `s44` a Spirix scalar with a 16-bit fraction and 16-bit exponent, and so on.
 
 ### Families
 
@@ -99,7 +99,7 @@ d   o   l   x   a   e   w   v    single-letter types
 | `w` | World | `w` coordinate `wm` cell `wa` postal address `wl` language (ISO 639-3, 15924, 3166-1) |
 | `op` | Opcode | executable bytecode |
 
-322 variants in `VsfType` today. The enum is the format: add a variant and the encoder, decoder and `vsfinfo` will not compile until they handle it. The code is Rust, with the usual Rust guarantees and no others; a format parser still has to bound what it allocates against what it was handed, and a bug report is the right response to one that does not.
+329 variants in `VsfType` today. The enum is the format: add a variant and the encoder, decoder and `vsfinfo` will not compile until they handle it. The code is Rust, with the usual Rust guarantees and no others; a format parser still has to bound what it allocates against what it was handed, and a bug report is the right response to one that does not.
 
 ---
 
@@ -250,7 +250,32 @@ builder.set("iso", 1600u32)?;
 let bytes = builder.encode()?;
 ```
 
-Both parse the same `[d"name"(d"field":value)...]` bytes. Official schemas (image, camera, audio, network_peer, announce) and examples are in [`src/schema/README.md`](src/schema/README.md). Section names take dots (`camera.sensor`).
+Both parse the same `[d"name"(d"field":value)...]` bytes.
+
+### Nested sections
+
+A value can itself be a section: `(d"slot":[(d"port":u4…)…])`. The field's name names the nested section, the body is `[` fields `]`, and a field may be repeated or hold several. A nested section has no table-of-contents entry: its bytes are inside its parent's, so the file's hash, the parent's content hash and any signature cover it as they cover every other value.
+
+```rust
+let mut slots = VsfSection::new("party_slots");
+for slot in &party_slots {
+    let mut s = VsfSection::new("slot");
+    s.add_field("handle_hash", VsfType::hb(slot.handle_hash.to_vec()));
+    s.add_field("offer_x25519_pub", VsfType::kx(slot.x25519_pub.to_vec()));
+    slots.add_nested_section(s);
+}
+// Reading: every `slot`, in order.
+for slot in section.nested_sections("slot") { let hash = slot.bytes32("handle_hash"); }
+
+// With a schema: a nested kind is declared with its own schema, may appear zero or more times, and each one is validated against it.
+let slot = SectionSchema::new("slot").field("handle_hash", TypeConstraint::Blake3Rolling).field("offer_x25519_pub", TypeConstraint::X25519Key);
+let schema = SectionSchema::new("party_slots").nested(slot.clone());
+let bytes = schema.build().add_nested(slot.build().set("handle_hash", VsfType::hb(h))?.set("offer_x25519_pub", VsfType::kx(k))?)?.encode()?;
+let parsed = SectionBuilder::parse_strict(schema, &bytes)?;   // an undeclared nested kind is refused; `parse` drops it
+let slots = parsed.get_nested("slot");
+```
+
+Nesting is as deep as the data needs. No reader, writer, copy, comparison or drop recurses over it (`VsfSection::walk` gives the whole tree as a flat run of events), so a hostile file nested as deep as it is long costs heap in proportion to its bytes and no stack. `vsfinfo` prints nested sections indented. `#[derive(Vsf)]` maps a field whose type is another derived struct to a nested section (`Option<T>` optional, `Vec<T>` repeated). Readers before this (0.11.0, 0.11.1) refuse a section that holds one, by name (`Invalid type marker: [`); they read the file's other sections as before. Official schemas (image, camera, audio, network_peer, announce) and examples are in [`src/schema/README.md`](src/schema/README.md). Section names take dots (`camera.sensor`).
 
 File I/O is out of scope on purpose. The crate gives you bytes; a file, a socket, an mmap or a database blob is your decision.
 
