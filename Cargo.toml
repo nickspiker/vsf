@@ -54,8 +54,6 @@ bitvec = { version = "1.0.1", default-features = false, features = ["alloc"] }
 chrono = { version = "0.4.38", default-features = false, features = ["alloc"] }
 num-complex = { version = "0.4.5", default-features = false }
 spirix = { version = "0.1.1", path = "../spirix", optional = true }
-# ihi 0.0.47 pins vsf "0.6" (the frozen encoder lane), so enabling our handle feature resolves this vsf + ihi 0.0.47 + vsf 0.6.42 as two coexisting copies, structurally cycle-free. This requirement selects 0.0.47 alone (a caret on 0.0.z is exact); crates.io also holds 0.0.48, on the same lane. ihi's source has since moved to vsf 0.11 with `x-full` (ihi 92796ee, 2026-11-10): a release of ihi from there depends on this crate, so raising this requirement to it is a cycle, and until that is settled vsf::handle hashes a non-ASCII handle on the 0.6 table where the newer ihi uses the v11 codebook (ASCII handles are the same bytes on both).
-ihi = { version = "0.0.47", default-features = false, features = ["handle"], optional = true }
 clap = { version = "4", features = ["derive"], optional = true }
 blake3 = { version = "1", default-features = false }
 ed25519-dalek = { version = "2", default-features = false, features = ["rand_core", "alloc", "zeroize"], optional = true }
@@ -139,7 +137,6 @@ spirix = ["dep:spirix"]
 inspect = ["std", "registry", "dep:colored"]
 # text-encode: the std x codec (text_encoding), which since 2026-12-08 is the x-full tables with its fast first looks, no 8.9 MB codebook linked and nothing built at first decode.
 text-encode = ["std", "dep:unicode-normalization", "x-full"]
-handle = ["dep:ihi"]
 text = ["std", "registry", "dep:clap", "inspect", "text-encode"]
 # image-tools: enable the vsfimg binary (image format decode + ICC + rav1e AV1 encode). Heavy deps — only pulled in when building image conversion tooling.
 image-tools = [

@@ -250,7 +250,6 @@
 //! - `raster` - Reference rasterizer for renderable objects (requires `raster` feature)
 //! - `grid`, `tukutahi` - The 48 kHz audio sample grid, and rate declaration and naming for video and audio streams
 //! - `logging` - Structured VSF logging (`logf!`; the file sink requires `logging` feature)
-//! - `handle` - Re-exports of ihi's handle functions (requires `handle` feature)
 //! - `themes` - Theme definitions for inspection output
 //! - `inspect` - Inspection and formatting utilities (requires `inspect` feature)
 //!
@@ -387,8 +386,6 @@ pub mod crypto_algorithms;
 pub mod verification;
 
 // Handle identity: plaintext → proof-of-work → public ID (requires ihi, gated to break cycle: ihi depends on vsf for text-encode)
-#[cfg(feature = "handle")]
-pub mod handle;
 
 // Decryption utilities
 #[cfg(feature = "crypto")]

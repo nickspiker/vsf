@@ -44,4 +44,4 @@ Crates that depend on vsf (manifestus, tohu, kete, toka, fluor, fgtw, limbus, op
 
 Not on crates.io: photon (an app, kept off), chameleon (closed source). Left out of the v10 release: cairn (does not build against the current manifestus), custodes (only its README changed), ihi and waihanga (unchanged since their last publish).
 
-For the v11 release: ihi's source now depends on vsf 0.11 (`x-full`), so its dry run fails until vsf 0.11.0 is on crates.io, and it publishes after vsf. vsf's own `handle` feature still requires ihi 0.0.47, which pins the 0.6 lane; see the comment on that dependency in `Cargo.toml` before changing either.
+For the v11 release: ihi's source now depends on vsf 0.11 (`x-full`), so its dry run fails until vsf 0.11.0 is on crates.io, and it publishes after vsf. vsf has no `handle` feature and no dependency on ihi since 0.11.1, so there is no cycle to mind.

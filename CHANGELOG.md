@@ -17,6 +17,10 @@ The owner, 2026-12-08, on Mahere's ferros image (half of it the codebook) and ev
 - **Size:** the `full` tables are 35 KB in all.
 - **Tests:** `text_encoding` `every_code_both_ways` checks every scalar value's code both ways against the codebook, read in the test alone; `tests/x_variants.rs` passes, and it was run against the old std path, with the first looks in place, before the switch.
 
+### The `handle` feature is gone (2026-12-08)
+
+The owner, 2026-12-08: "Yeah, no handle in VSF, should have that type tho". `vsf::handle` re-exported ihi's handle functions thru an optional dependency on ihi 0.0.47, which hashes on the 0.6 lane's table, so it disagreed with ihi 0.0.49 and everything built on it for a handle holding a character whose codeword moved in v11. The module, the feature and the dependency are removed; the handle proof type `hP` stays. A crate that enabled `handle` calls ihi directly (`handle_to_proof`, `proof_to_filename`), as toka does since 0.0.3, its only known user. No wire change.
+
 ## [0.11.0] - 2026-12-08 · format v11
 
 ### `krx`, an X25519 private key; `ksb`, a BLAKE3-derived shared secret (2026-11-24)
