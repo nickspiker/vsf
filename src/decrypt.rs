@@ -65,6 +65,13 @@ impl Keypair {
         let _section_name =
             parse(&bytes, &mut ptr).map_err(|e| format!("Parse section name: {}", e))?;
 
+        // The far form's n{count} and b{length} follow the name when a writer put them there (`VsfSection::encode_far`); they are read as the values they are, and nothing else may sit before the first field.
+        for hint in [b'n', b'b'] {
+            if ptr < bytes.len() && bytes[ptr] == hint {
+                parse(&bytes, &mut ptr).map_err(|e| format!("Parse section hint: {}", e))?;
+            }
+        }
+
         // Parse fields until ']'
         // A handful of fields: a Vec searched from the back, so a repeated name resolves to its last value as a map insert would.
         let mut fields: Vec<(String, VsfType)> = Vec::new();
@@ -94,7 +101,8 @@ impl Keypair {
                     ptr += 1;
                 }
             } else {
-                ptr += 1;
+                // Fields sit edge to edge in every section a writer makes, so this byte is one no writer produced.
+                return Err(format!("{}: neither a field's '(' nor the closing ']'", crate::file_format::stray_byte_msg("key file section", &bytes, ptr)));
             }
         }
 

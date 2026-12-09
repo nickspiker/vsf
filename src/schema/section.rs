@@ -552,16 +552,18 @@ impl SectionBuilder {
 
         // Parse section name if present (encoder omits it for sections within 1MB of header)
         if ptr < section_bytes.len() && section_bytes[ptr] != b'(' && section_bytes[ptr] != b']' {
+            // A byte here that opens no field and closes nothing must begin a section name: anything else is a stray byte, and the error says where it is and what it is.
+            let opener = crate::file_format::stray_byte_msg("section: after '['", section_bytes, ptr);
             let section_name = parse(section_bytes, &mut ptr).map_err(|e| {
-                ValidationError::Custom(format!("Failed to parse section name: {}", e))
+                ValidationError::Custom(format!("{opener}: no field '(', no ']' and no section name ({e})"))
             })?;
             let section_name_str = match section_name {
                 crate::VsfType::d(name) => name,
                 _ => {
-                    return Err(ValidationError::Custom(crate::type_mismatch_err!(
-                        "Expected section name (d)",
+                    return Err(ValidationError::Custom(format!("{opener}: {}", crate::type_mismatch_err!(
+                        "no field '(', no ']' and no section name (d)",
                         section_name
-                    )))
+                    ))))
                 }
             };
             if section_name_str != schema.name {
@@ -575,12 +577,9 @@ impl SectionBuilder {
         let mut builder = SectionBuilder::new(schema.clone());
 
         // Parse fields: (d"field_name":val1,val2,val3) or (d"field_name")
+        // The grammar is exact (the owner, 2026-12-09: vsf refuses stray bytes; forgiving means unknown field NAMES pass, never malformed bytes).
+        // `FieldValue::flatten` writes `(` name, then `:` and the values with `,` between them when there are any, then `)`, and `encode` joins the fields with nothing between: no writer puts whitespace or any other byte between those, so none is stepped over here.
         loop {
-            // Skip whitespace
-            while ptr < section_bytes.len() && section_bytes[ptr].is_ascii_whitespace() {
-                ptr += 1;
-            }
-
             // Check for end of section
             if ptr >= section_bytes.len() || section_bytes[ptr] == b']' {
                 break;
@@ -589,9 +588,8 @@ impl SectionBuilder {
             // Expect '(' to start field
             if section_bytes[ptr] != b'(' {
                 return Err(ValidationError::Custom(format!(
-                    "Expected '(' to start field at position {}, found {:?}",
-                    ptr,
-                    section_bytes.get(ptr)
+                    "{}: neither a field's '(' nor the closing ']'",
+                    crate::file_format::stray_byte_msg("section", section_bytes, ptr)
                 )));
             }
             ptr += 1;
@@ -609,11 +607,6 @@ impl SectionBuilder {
                     )))
                 }
             };
-
-            // Check if this is an empty field (no colon) Skip whitespace first
-            while ptr < section_bytes.len() && section_bytes[ptr].is_ascii_whitespace() {
-                ptr += 1;
-            }
 
             // Resolve the field against the schema ONCE. Unknown fields are forward-compat extension: in the default (non-strict) mode we still parse their values to advance the read pointer but discard them and never validate. In strict mode an unknown field is a hard error.
             let known_field_schema = match schema.validate_field(&field_name) {
@@ -661,11 +654,6 @@ impl SectionBuilder {
                         values.push(value);
                     }
 
-                    // Skip whitespace
-                    while ptr < section_bytes.len() && section_bytes[ptr].is_ascii_whitespace() {
-                        ptr += 1;
-                    }
-
                     // Check for comma (more values) or ')' (end of field)
                     if ptr >= section_bytes.len() {
                         return Err(ValidationError::Custom(format!(
@@ -681,9 +669,8 @@ impl SectionBuilder {
                         break; // End of field
                     } else {
                         return Err(ValidationError::Custom(format!(
-                            "Expected ',' or ')' after value in field '{}', found {:?}",
-                            field_name,
-                            section_bytes.get(ptr)
+                            "{}: expected ',' or ')' after a value",
+                            crate::file_format::stray_byte_msg(&format!("field '{field_name}'"), section_bytes, ptr)
                         )));
                     }
                 }
@@ -692,9 +679,8 @@ impl SectionBuilder {
             // Expect ')' to close field
             if ptr >= section_bytes.len() || section_bytes[ptr] != b')' {
                 return Err(ValidationError::Custom(format!(
-                    "Expected ')' to close field '{}', found {:?}",
-                    field_name,
-                    section_bytes.get(ptr)
+                    "{}: expected ':' or ')' after the field's name",
+                    crate::file_format::stray_byte_msg(&format!("field '{field_name}'"), section_bytes, ptr)
                 )));
             }
             ptr += 1;
@@ -710,6 +696,16 @@ impl SectionBuilder {
             return Err(ValidationError::Custom(format!(
                 "Expected ']' to close section, found {:?}",
                 section_bytes.get(ptr)
+            )));
+        }
+        ptr += 1;
+
+        // The slice is exactly one section: `encode` ends at its `]`, and a table-of-contents entry's length is the body's to the byte, so anything after it is bytes no writer produced.
+        if ptr != section_bytes.len() {
+            return Err(ValidationError::Custom(format!(
+                "{}: {} past the section's closing ']'",
+                crate::file_format::stray_byte_msg("section", section_bytes, ptr),
+                section_bytes.len() - ptr
             )));
         }
 

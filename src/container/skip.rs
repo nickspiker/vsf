@@ -140,13 +140,21 @@ pub fn section_open(data: &[u8], ptr: &mut usize) -> Result<String, DecodeError>
     *ptr += 1;
     let mut name = String::new();
     if data.get(*ptr) != Some(&b'(') && data.get(*ptr) != Some(&b']') {
-        match crate::parse(data, ptr)? {
+        // A byte here that opens no field and closes nothing must begin the far form's name: anything else is a stray byte, and the error says where it is and what it is.
+        let opener = crate::file_format::stray_byte_msg("section: after '['", data, *ptr);
+        match crate::parse(data, ptr).map_err(|e| DecodeError::Other(format!("{opener}: no field '(', no ']' and no far-form section name ({e})")))? {
             VsfType::d(s) => name = s.into_string(),
-            other => return Err(DecodeError::Other(format!("expected a section name, found {other:?}"))),
+            other => return Err(DecodeError::Other(format!("{opener}: no field '(', no ']' and no far-form section name, found {other:?}"))),
         }
-        // Far form: n{count} b{length} follow the name.
-        let _ = crate::parse(data, ptr)?;
-        let _ = crate::parse(data, ptr)?;
+        // Far form: n{count} b{length} follow the name, as `encode_far` writes them, and nothing else does.
+        match crate::parse(data, ptr)? {
+            VsfType::n(_) => {}
+            other => return Err(DecodeError::Other(format!("expected n{{count}} after a section name, found {other:?}"))),
+        }
+        match crate::parse(data, ptr)? {
+            VsfType::b(..) => {}
+            other => return Err(DecodeError::Other(format!("expected b{{length}} after a section's count, found {other:?}"))),
+        }
     }
     Ok(name)
 }
@@ -163,8 +171,25 @@ pub fn skip_section(data: &[u8], ptr: &mut usize) -> Result<(String, Vec<FieldSp
                 break;
             }
             Some(b'(') => fields.push(skip_field(data, ptr)?),
-            Some(_) => *ptr += 1,
+            // The grammar is exact: every writer puts fields edge to edge (`VsfField::flatten` ends at its `)`, the section encoders join fields with nothing between), so any other byte here is one no writer produced.
+            Some(_) => return Err(stray(data, *ptr)),
         }
     }
     Ok((name, fields))
+}
+
+/// The error for a byte at a field boundary that neither opens a field nor closes the section.
+pub fn stray(data: &[u8], at: usize) -> DecodeError {
+    DecodeError::Other(format!("{}: neither a field's '(' nor the closing ']'", crate::file_format::stray_byte_msg("section", data, at)))
+}
+
+/// Walk a slice that is exactly one section body, as [`skip_section`] does, and refuse bytes after its `]`.
+/// A table-of-contents entry's `b` is the body's length to the byte (`VsfBuilder::build` and the appender write the encoded section's own length), so bytes past the `]` inside that span are ones no writer produced.
+pub fn skip_section_exact(data: &[u8]) -> Result<(String, Vec<FieldSpan>), DecodeError> {
+    let mut ptr = 0;
+    let section = skip_section(data, &mut ptr)?;
+    if ptr != data.len() {
+        return Err(DecodeError::Other(format!("{}: {} past the section's closing ']'", crate::file_format::stray_byte_msg("section", data, ptr), data.len() - ptr)));
+    }
+    Ok(section)
 }

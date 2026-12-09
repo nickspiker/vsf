@@ -433,7 +433,7 @@ fn verified_read_refuses_a_header_without_its_close() {
     assert_eq!(read_verified(&open, None).unwrap_err(), vsf::file_format::HEADER_UNCLOSED);
 }
 
-/// Security audit VSF-15: `VsfSection::parse` steps over a byte between fields, so a body with a stray byte decodes to the same section; a verified read refuses it.
+/// Security audit VSF-15: a body with a stray byte between fields is refused by every reader, `VsfSection::parse` among them (it stepped over the byte until 2026-12-09), and by a verified read.
 #[test]
 fn verified_read_refuses_a_stray_byte_in_a_section_body() {
     let doc = build_payload_doc();
@@ -448,8 +448,8 @@ fn verified_read_refuses_a_stray_byte_in_a_section_body() {
     let tampered = reseal(stray.clone());
     is_original(&tampered).expect("integrity holds: only the structure is on trial");
     let mut ptr = header_end;
-    let lenient = vsf::VsfSection::parse(&tampered, &mut ptr).expect("the lenient parse takes it");
-    assert_eq!(lenient.fields.len(), 3, "the stray byte vanished in the lenient parse");
+    let err = vsf::VsfSection::parse(&tampered, &mut ptr).unwrap_err();
+    assert!(err.contains("stray byte"), "the plain parse refuses it too since 2026-12-09: {err}");
     let err = read_verified(&tampered, None).unwrap_err();
     assert!(err.contains("stray byte"), "unexpected error: {err}");
 

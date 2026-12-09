@@ -3346,8 +3346,9 @@ pub fn inspect_section(data: &[u8]) -> Result<String, String> {
                 }
             }
         } else {
-            // Skip unexpected bytes
-            pointer += 1;
+            // A byte no writer puts between fields: shown where it is, and the walk stops there as it does at a field that does not parse.
+            out.push_str(&format!("  {} <{}: neither a field's '(' nor the closing ']'>\n", tree_corner(), crate::file_format::stray_byte_msg("section", data, pointer)));
+            break;
         }
     }
 

@@ -1319,10 +1319,10 @@ pub fn read_verified(
     Ok((header, header_end))
 }
 
-/// Security audit VSF-15: [`crate::VsfSection::parse`] steps over any byte between fields that is not a `(`, so a body with stray bytes decodes to the same section as the body without them.
-/// A verified read refuses that: walking every structured body the table of contents names, the byte at each field boundary must open a field or close the section.
+/// Security audit VSF-15: [`crate::VsfSection::parse`] once stepped over any byte between fields that is not a `(`, so a body with stray bytes decoded to the same section as the body without them (it refuses them itself since 2026-12-09).
+/// A verified read refuses that for every body, read or not: walking every structured body the table of contents names, the byte at each field boundary must open a field or close the section.
 /// Every vsf writer (section encode, far form, encrypted form, SectionBuilder, the appender) puts fields edge to edge, so an honest document always passes.
-/// Only a stray byte is refused: a body this walk cannot follow (a value type this build does not decode, a truncation, an entry not pointing at a `[`) ends the walk for that body, and the lenient readers report it as they always did.
+/// Only a stray byte is refused: a body this walk cannot follow (a value type this build does not decode, a truncation, an entry not pointing at a `[`) ends the walk for that body, and the section readers report it as they always did.
 /// The walk locates bulk payloads (`p`, `v`) without copying them.
 fn section_bodies_strict(doc: &[u8], header: &crate::file_format::VsfHeader, header_end: usize) -> Result<(), String> {
     use crate::container::skip::{section_open, skip_field};
@@ -1350,7 +1350,7 @@ fn section_bodies_strict(doc: &[u8], header: &crate::file_format::VsfHeader, hea
                     }
                 }
                 Some(b']') | None => break,
-                Some(&b) => return Err(format!("section '{}' has a stray byte 0x{:02X} at {} between its fields", entry.name, b, ptr)),
+                Some(&b) => return Err(format!("section '{}' has a stray byte G#{:02X} at {} between its fields", entry.name, b, ptr)),
             }
         }
     }

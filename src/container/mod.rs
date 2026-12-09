@@ -248,6 +248,10 @@ impl<S: ByteSource> Document<S> {
         let bytes = self.source.read_vec(off, len)?;
         let mut ptr = 0;
         let mut s = VsfSection::parse(&bytes, &mut ptr).map_err(ContainerError::Parse)?;
+        // The entry's span is exactly one section: its `b` is the encoded body's own length (`VsfBuilder::build`, the appender), so bytes past the `]` inside it are ones no writer produced.
+        if ptr != bytes.len() {
+            return Err(ContainerError::Parse(format!("{}: {} past the closing ']' of '{}'", crate::file_format::stray_byte_msg("section", &bytes, ptr), bytes.len() - ptr, entry.name)));
+        }
         if s.name.is_empty() {
             crate::file_format::validate_name(&entry.name).map_err(ContainerError::Parse)?;
             s.name = entry.name.clone();
@@ -264,8 +268,7 @@ impl<S: ByteSource> Document<S> {
         // A small section, or one already in memory, walked whole; a large one through a window, its bulk payloads located by their headers and never read (a 24 MB plane read whole to find its samples took 24 MB of a 32 MiB heap, and the ferros display ran out, 2026-11-08).
         let mut fields = if len <= WALK_WINDOW || self.source.slice(off, len).is_some() {
             let bytes = self.source.read_vec(off, len)?;
-            let mut ptr = 0;
-            skip::skip_section(&bytes, &mut ptr).map_err(|e| ContainerError::Parse(e.to_string()))?.1
+            skip::skip_section_exact(&bytes).map_err(|e| ContainerError::Parse(e.to_string()))?.1
         } else {
             self.fields_walked(off, len)?
         };
@@ -293,7 +296,13 @@ impl<S: ByteSource> Document<S> {
         loop {
             match w.byte(pos)? {
                 None => return Err(ContainerError::Parse("section: unexpected end".into())),
-                Some(b']') => break,
+                Some(b']') => {
+                    // The span is exactly one section, as in the whole walk (`skip::skip_section_exact`): nothing follows its `]`.
+                    if pos + 1 != len {
+                        return Err(ContainerError::Parse(format!("section: {} stray past its closing ']' at {pos}", len - pos - 1)));
+                    }
+                    break;
+                }
                 Some(b'(') => {
                     pos += 1;
                     let (name, n) = w.run(pos, |d, p, _| skip::field_name(d, p))?;
@@ -324,7 +333,8 @@ impl<S: ByteSource> Document<S> {
                     pos += 1;
                     fields.push(FieldSpan { name, values });
                 }
-                Some(_) => pos += 1,
+                // The grammar is exact, as in `skip::skip_section`: no writer puts a byte between fields.
+                Some(byte) => return Err(ContainerError::Parse(format!("section: stray byte G#{byte:02X} at {pos}: neither a field's '(' nor the closing ']'"))),
             }
         }
         Ok(fields)

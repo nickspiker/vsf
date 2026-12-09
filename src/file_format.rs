@@ -697,6 +697,16 @@ impl VsfHeader {
     }
 }
 
+/// The start of every stray-byte error: where the byte is and what it is, the byte in hex after `G#`.
+/// At the end of the data it says so instead.
+// WHY/PROOF: `at` is a read position in untrusted bytes and may be their end; `.get` makes that the "end of data" wording instead of an out-of-bounds panic.
+pub(crate) fn stray_byte_msg(what: &str, data: &[u8], at: usize) -> String {
+    match data.get(at) {
+        Some(byte) => format!("{what}: stray byte G#{byte:02X} at {at}"),
+        None => format!("{what}: end of data at {at}"),
+    }
+}
+
 /// The error [`VsfHeader::decode_strict`] gives for a header with no closing `>` (security audit VSF-15).
 pub const HEADER_UNCLOSED: &str = "header has no closing '>'";
 
@@ -1226,15 +1236,17 @@ impl VsfSection {
             (String::from(""), None, None)
         } else {
             // Parse section name
+            // A byte here that opens no field must begin the far form's name: anything else is a stray byte, and the error says where it is and what it is.
+            let opener = stray_byte_msg("VsfSection: after '['", data, *ptr);
             let section_name = match crate::parse(data, ptr)
-                .map_err(|e| format!("VsfSection: Failed to parse name: {}", e))?
+                .map_err(|e| format!("{opener}: no field '(' and no far-form section name ({e})"))?
             {
                 VsfType::d(s) => s,
                 other => {
-                    return Err(crate::type_mismatch_err!(
-                        "VsfSection: Expected section name (d type)",
+                    return Err(format!("{opener}: {}", crate::type_mismatch_err!(
+                        "no field '(' and no far-form section name (d type)",
                         other
-                    ))
+                    )))
                 }
             };
 
@@ -1268,14 +1280,14 @@ impl VsfSection {
         let mut fields = Vec::new();
 
         // Parse fields until ']'
+        // The grammar is exact: fields sit edge to edge, so the byte at a field boundary opens a field or closes the section (the owner, 2026-12-09: vsf refuses stray bytes).
+        // Every writer puts them so: `VsfField::flatten` ends at its `)`, and `encode_at_offset`, `encode_far` and `encode_far_around` join the fields with nothing between and close with `]`; the format defines no padding or alignment inside a section.
         while *ptr < data.len() && data[*ptr] != b']' {
-            if data[*ptr] == b'(' {
-                let field = VsfField::parse(data, ptr)?;
-                fields.push(field);
-            } else {
-                // Skip whitespace or unexpected bytes
-                *ptr += 1;
+            if data[*ptr] != b'(' {
+                return Err(format!("{}: neither a field's '(' nor the closing ']'", stray_byte_msg("VsfSection: between fields", data, *ptr)));
             }
+            let field = VsfField::parse(data, ptr)?;
+            fields.push(field);
         }
 
         // Expect ']'

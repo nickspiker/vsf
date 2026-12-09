@@ -5,6 +5,23 @@ All notable changes to VSF will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Format v11 still, and no wire change: every byte a vsf writer has ever produced reads as it did.
+
+### vsf refuses stray bytes (the owner, 2026-12-09)
+
+A section's grammar is exact: `[`, in the far form its name, `n` count and `b` length, then fields edge to edge, each `(` name `)` or `(` name `:` value {`,` value} `)`, then `]`. The format defines no padding, alignment or whitespace inside a section, and no writer ever produced any: `VsfField::flatten` and the schema's `FieldValue::flatten` end at their `)`, and `VsfSection::encode`, `encode_far`, the tail forms, `encode_nested` and `SectionBuilder::encode` join fields with nothing between and close with `]`. Readers stepped over such bytes all the same, so two different byte strings read as one section. They are refused now, with an error that names the offset and the byte (`stray byte G#20 at 201`).
+
+- **Inside a section**, a byte at a field boundary that is neither a field's `(` nor the closing `]` is an error in `VsfSection::parse` (and so `VsfHeader::sections`, `primary_section`, `Document::section`), in the lazy walk (`container::skip::skip_section`, `Document::fields` on both its paths), in `SectionBuilder::parse` and `parse_strict`, and in `Keypair::load_from_vsf`. Before, each stepped over it a byte at a time. Nested sections were already exact.
+- **`SectionBuilder::parse` and `parse_strict`** no longer step over ASCII whitespace between fields, after a field's name or after a value. The forgiving `parse` forgives unknown field NAMES, as it always did, never malformed bytes.
+- **After the `]`** of a slice that is exactly one section: `SectionBuilder::parse` and `parse_strict`, `Document::section` and `Document::fields` (an entry's `b` is its body's length to the byte in every writer) and the new `container::skip::skip_section_exact` refuse the rest. `VsfSection::parse` and `skip_section` take a pointer into a larger buffer and stop just past the `]`, as before.
+- **The far form's hints** are held to their types in the lazy walk (`section_open`): `n` then `b`, as `VsfSection::parse` already required. `Keypair::load_from_vsf` reads them as values where it stepped over their bytes.
+- **`inspect_section`** prints a stray byte where it is and stops there, as it does at a field that does not parse.
+- A verified read's error for a stray byte writes the byte as `G#20`, not `0x20`.
+- Not changed: bytes of a file outside every section. Those are meaningful and writers produce them (unboxed blobs, generation headers and their trailers, the tail a torn append leaves, which `Document` reports), and the file hash covers them.
+- Tests: `tests/stray_bytes.rs` (6, and 2 more with `inspect` and `crypto`): for each reader, what a writer wrote still reads, and one stray byte before the first field, between fields, after the last field and after the `]` is refused, in the near form, the far form and at every level of nesting.
+
 ## [0.11.2] - 2026-12-09
 
 Format v11 still. Both additions below are bytes that 0.11.0 and 0.11.1 cannot read: a 0.11.1 reader verifies such a file, reads its other sections and refuses the section that holds one ("Invalid type marker", "Invalid float size marker"), cleanly and never as a misread. The owner's ruling on the number (2026-12-09): "VSF is young. 11 has been out for a day or two. the chances of breaking shit is almost zero. Leave the version at 11". So their `since` is 11.
