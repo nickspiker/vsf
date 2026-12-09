@@ -6,7 +6,7 @@
 //! - A field whose type is another `#[derive(Vsf)]` struct → one nested section, named by the field (the struct's own section name is not on the wire); `Option<T>` of one → an optional nested section; `Vec<T>` of one → a repeated nested section, in order. Any type this macro does not know as a plain value is taken to be such a struct, and the compiler says so if it is not.
 //! - `#[vsf(name = "ftip")]` renames; `#[vsf(skip)]` leaves a field to hand-written code (rows with heterogeneous type-marker values stay manual).
 //!
-//! Readers are TOTAL for optional/repeated fields and `Err` only for a missing REQUIRED (non-Option, non-Vec, non-bool) field — fork-detector food, never a panic. A nested section that is PRESENT is held to its own struct at every level: one that does not decode (a required field of its own missing) is an `Err` naming the path, whether it sits in a plain, `Option` or `Vec` field; only an absent one is `None` or empty. Generated: `to_section(&self) -> VsfSection`, `from_section(&VsfSection) -> Result<Self, String>` and `from_section_strict`, which also refuses any field the struct does not declare, a nested section of an undeclared kind included, at every level: the same two rules as `SectionBuilder::parse` and `parse_strict` (a `#[vsf(skip)]` field is hand-written, so the strict reader does not know its name and refuses it). Field order in the struct IS the wire order (signatures cover bytes; order is part of the contract you declare).
+//! Readers are TOTAL for ABSENT optional/repeated fields; `Err` for a missing REQUIRED (non-Option, non-Vec, non-bool) field and for any field that is present and not its type (2026-12-09: a malformed value is never dropped silently) — fork-detector food, never a panic. A nested section that is PRESENT is held to its own struct at every level: one that does not decode (a required field of its own missing) is an `Err` naming the path, whether it sits in a plain, `Option` or `Vec` field; only an absent one is `None` or empty. Generated: `to_section(&self) -> VsfSection`, `from_section(&VsfSection) -> Result<Self, String>` and `from_section_strict`, which also refuses any field the struct does not declare, a nested section of an undeclared kind included, at every level: the same two rules as `SectionBuilder::parse` and `parse_strict` (a `#[vsf(skip)]` field is hand-written, so the strict reader does not know its name and refuses it). Field order in the struct IS the wire order (signatures cover bytes; order is part of the contract you declare).
 
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Ts2;
@@ -323,11 +323,17 @@ pub fn derive_vsf(input: TokenStream) -> TokenStream {
                         section.add_field_multi(#wire, vec![#enc_one]);
                     }
                 });
+                // Absent is None (the additive contract); present and not its type is an Err, never a silent None (the owner, 2026-12-09: "Should we send an error for plain malformed? Pretty sure I forgot that").
                 decodes.push(quote! {
-                    let #fid = section
-                        .get_field(#wire)
-                        .and_then(|f| f.values.first())
-                        .and_then(|val| #dec_one);
+                    let #fid = match section.get_field(#wire) {
+                        None => None,
+                        Some(f) => Some(
+                            f.values
+                                .first()
+                                .and_then(|val| #dec_one)
+                                .ok_or_else(|| format!(concat!(#wire, " mistyped")))?,
+                        ),
+                    };
                 });
             }
             Some("Vec") => {
@@ -336,13 +342,13 @@ pub fn derive_vsf(input: TokenStream) -> TokenStream {
                         section.add_field_multi(#wire, vec![#enc_one]);
                     }
                 });
+                // Every field of the name is one element; one that is not its type is an Err, never a silently shorter list.
                 decodes.push(quote! {
                     let #fid = section
                         .get_fields(#wire)
                         .iter()
-                        .filter_map(|f| f.values.first())
-                        .filter_map(|val| #dec_one)
-                        .collect();
+                        .map(|f| f.values.first().and_then(|val| #dec_one).ok_or_else(|| format!(concat!(#wire, " mistyped"))))
+                        .collect::<Result<_, String>>()?;
                 });
             }
             _ => unreachable!(),
@@ -359,7 +365,7 @@ pub fn derive_vsf(input: TokenStream) -> TokenStream {
                 #(#encodes)*
                 section
             }
-            /// Decode from a parsed section. Optional/repeated/flag fields are TOTAL (absent ⇒ None/empty/false); a missing REQUIRED field is one Err — fork-detector food, never a panic.
+            /// Decode from a parsed section. Optional/repeated/flag fields are TOTAL when absent (None/empty/false); a field present and not its type is an Err; a missing REQUIRED field is one Err — fork-detector food, never a panic.
             pub fn from_section(section: &::vsf::VsfSection) -> ::core::result::Result<Self, ::std::string::String> {
                 Self::from_section_with(section, false)
             }

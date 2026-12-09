@@ -89,6 +89,28 @@ fn repeated_fields_and_flags() {
     assert_eq!(Repeats::from_section(&sec).unwrap(), empty);
 }
 
+#[test]
+fn a_present_field_of_the_wrong_type_is_an_err_never_dropped() {
+    // An optional field present with another type: until 2026-12-09 this read as None.
+    let mut sec = VsfSection::new("depart_req");
+    sec.add_field("t", VsfType::e(vsf::types::EtType::e6(5)));
+    sec.add_field("cs", VsfType::ge(vec![1]));
+    sec.add_field("it", VsfType::ge(vec![9]));
+    let err = DepartReq::from_section(&sec).unwrap_err();
+    assert!(err.contains("it"), "the error names the mistyped field: {err}");
+    // Absent stays None.
+    let mut sec = VsfSection::new("depart_req");
+    sec.add_field("t", VsfType::e(vsf::types::EtType::e6(5)));
+    sec.add_field("cs", VsfType::ge(vec![1]));
+    assert_eq!(DepartReq::from_section(&sec).unwrap().it, None);
+    // A repeated field with one element of another type: until 2026-12-09 the list came back one shorter.
+    let mut sec = VsfSection::new("m");
+    sec.add_field("wt", VsfType::e(vsf::types::EtType::e6(10)));
+    sec.add_field("wt", VsfType::ge(vec![1]));
+    let err = Repeats::from_section(&sec).unwrap_err();
+    assert!(err.contains("wt"), "the error names the mistyped field: {err}");
+}
+
 // ── Nested sections: a field whose type is another derived struct. ──
 
 #[derive(Vsf, Debug, PartialEq, Default, Clone)]

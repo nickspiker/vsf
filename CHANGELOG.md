@@ -5,9 +5,13 @@ All notable changes to VSF will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.11.2] - 2026-12-09
 
-Not published. Both additions below are bytes that 0.11.0 and 0.11.1 cannot read, so their honest `since` is the next format version; they are marked 11 here only because the compile-time gate allows nothing past `VSF_VERSION` and this change bumps nothing (the owner's call: a 0.12.0, or 11 as `kvr`/`kgr` stayed 10). Checked against the published 0.11.1: it verifies such a file, reads its header and its other sections, and refuses the section holding a nested section (`Invalid type marker: [`) or an `f4`/`f7` (`Invalid float size marker`); it never misreads one.
+Format v11 still. Both additions below are bytes that 0.11.0 and 0.11.1 cannot read: a 0.11.1 reader verifies such a file, reads its other sections and refuses the section that holds one ("Invalid type marker", "Invalid float size marker"), cleanly and never as a misread. The owner's ruling on the number (2026-12-09): "VSF is young. 11 has been out for a day or two. the chances of breaking shit is almost zero. Leave the version at 11". So their `since` is 11.
+
+### The derive refuses a present field of the wrong type (the owner, 2026-12-09: "Should we send an error for plain malformed? Pretty sure I forgot that")
+
+- `from_section` answered None for an `Option<T>` field that was present with another type, and a shorter list for a `Vec<T>` with such an element. Both are an `Err` naming the field now. Absent is still None and empty.
 
 ### Nested sections (the owner, 2026-12-09: "VSF nested sections should be valid so add it to vsf!")
 

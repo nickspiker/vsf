@@ -10,7 +10,7 @@ Every value carries its type. Every file carries its hash. Every number is as wi
 
 **Readable by people and by AI.** Every value carries its type and size, and every section its name, so a file can be printed exactly as it is stored, with no schema and without the program that wrote it. `vsfinfo` shows each value in VSF's own notation, type and size first (`z3⦉9⦊ version`, `l5⦉96002205⦊ File length`), each section by name, offset and size, and whether the hashes verify. A person can read that, and so can a language model, which can then explain or check a file it has never seen. The printout is for reading; files are written by code.
 
-**Crate:** `vsf` 0.11.1, format v11, reads v9. **Docs and examples:** https://holdmyoscilloscope.com/vsf/
+**Crate:** `vsf` 0.11.2, format v11, reads v9. **Docs and examples:** https://holdmyoscilloscope.com/vsf/
 
 **In this repository:** [`colour.md`](colour.md), the VSF RGB colourspace · [`idt/`](idt/README.md), Input Device Transforms: the four classes, tiers, and the image field set · [`units.md`](units.md), the base-unit system · [`MEDIA-TYPE.md`](MEDIA-TYPE.md), the media type registrations.
 
