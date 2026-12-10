@@ -393,3 +393,335 @@ fn the_key_loader_refuses_a_stray_byte() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// Stray commas (the owner, 2026-12-09: "Refuse stray commas. hate those things."): a field is `(` name `)` or `(` name `:` value {`,` value} `)`, so a comma stands only between two values.
+// Every case below is made by inserting or removing one comma in what a writer wrote.
+
+/// A section whose fields of several values sit at every level: plain values at the top, inside a nested section and inside the section nested in that, and one field whose two values are themselves sections.
+fn comma_sample() -> VsfSection {
+    let mut deeper = VsfSection::new("deeper");
+    deeper.add_field_multi("pair", vec![VsfType::u3(6), VsfType::u3(7)]);
+    let mut slot = VsfSection::new("slot");
+    slot.add_field_multi("pair", vec![VsfType::u4(41641), VsfType::u3(4), VsfType::u3(5)]);
+    slot.add_nested_section(deeper);
+    let twin = |n: u8| {
+        let mut s = VsfSection::new("twin");
+        s.add_field("n", VsfType::u3(n));
+        VsfType::section(vsf::file_format::NestedSection::new(s))
+    };
+    let mut section = VsfSection::new("sample");
+    section.add_field("round", VsfType::u3(7));
+    section.add_field_multi("pair", vec![VsfType::u3(1), VsfType::u3(2), VsfType::u3(3)]);
+    section.add_nested_section(slot);
+    section.add_field_multi("twin", vec![twin(0), twin(1)]);
+    section.add_field("last", VsfType::u3(5));
+    section
+}
+
+fn comma_schema() -> SectionSchema {
+    let deeper = SectionSchema::new("deeper").field("pair", TypeConstraint::AnyUnsigned);
+    let slot = SectionSchema::new("slot").field("pair", TypeConstraint::AnyUnsigned).nested(deeper);
+    let twin = SectionSchema::new("twin").field("n", TypeConstraint::AnyUnsigned);
+    SectionSchema::new("sample").field("round", TypeConstraint::AnyUnsigned).field("pair", TypeConstraint::AnyUnsigned).field("last", TypeConstraint::AnyUnsigned).nested(slot).nested(twin)
+}
+
+/// The same schema with the top level's `pair` undeclared: the forgiving reader drops the field and still holds its commas to the grammar.
+fn comma_schema_partial() -> SectionSchema {
+    let deeper = SectionSchema::new("deeper").field("pair", TypeConstraint::AnyUnsigned);
+    let slot = SectionSchema::new("slot").field("pair", TypeConstraint::AnyUnsigned).nested(deeper);
+    SectionSchema::new("sample").field("round", TypeConstraint::AnyUnsigned).nested(slot)
+}
+
+/// One field of several values in `bytes`: where its first value starts (just past the `:`), where that value ends (the first comma) and where its last value ends (the `)`), and how deep it is nested.
+#[derive(Debug, Clone, Copy)]
+struct Multi {
+    first: usize,
+    comma: usize,
+    close: usize,
+    depth: usize,
+}
+
+/// Every field of two or more values in the section at `bytes[0]`, at every depth.
+fn multis(bytes: &[u8]) -> Vec<Multi> {
+    let mut found = Vec::new();
+    let mut open = vec![(0usize, 0usize)];
+    while let Some((start, depth)) = open.pop() {
+        let mut ptr = start + 1;
+        while bytes[ptr] == b'(' {
+            let field = skip_field(bytes, &mut ptr).expect("a field");
+            if field.values.len() > 1 {
+                found.push(Multi { first: field.values[0].start, comma: field.values[0].end, close: field.values[field.values.len() - 1].end, depth });
+            }
+            for value in &field.values {
+                if let ValueKind::Other(VsfType::section(_)) = value.kind {
+                    open.push((value.start, depth + 1));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The four ways a field's commas go wrong, each one comma inserted into or removed from `good`: the tampered bytes and the offset the error must name.
+fn comma_cases(good: &[u8], m: Multi) -> Vec<(&'static str, Vec<u8>, usize)> {
+    assert_eq!(good[m.first - 1], b':');
+    assert_eq!(good[m.comma], b',');
+    assert_eq!(good[m.close], b')');
+    let mut missing = good.to_vec();
+    missing.remove(m.comma);
+    vec![
+        // `(name:,v,v)`: the comma at the first value's place.
+        ("a leading comma", with_stray(good, m.first, b','), m.first),
+        // `(name:v,,v)`: the second of the two.
+        ("a doubled comma", with_stray(good, m.comma, b','), m.comma + 1),
+        // `(name:v,v,)`: the comma at the `)`'s old place.
+        ("a trailing comma", with_stray(good, m.close, b','), m.close),
+        // `(name:vv)`: the second value's first byte where the comma was.
+        ("a missing comma", missing, m.comma),
+    ]
+}
+
+fn comma_exact_readers() -> Vec<(&'static str, Box<dyn Fn(&[u8]) -> Result<(), String>>)> {
+    vec![
+        ("skip_section_exact", Box::new(|b: &[u8]| skip_section_exact(b).map(|_| ()).map_err(|e| e.to_string()))),
+        ("SectionBuilder::parse", Box::new(|b: &[u8]| SectionBuilder::parse(comma_schema_partial(), b).map(|_| ()).map_err(|e| e.to_string()))),
+        ("SectionBuilder::parse_strict", Box::new(|b: &[u8]| SectionBuilder::parse_strict(comma_schema(), b).map(|_| ()).map_err(|e| e.to_string()))),
+        ("Document::section", Box::new(|b: &[u8]| in_a_document(b, |doc, entry| doc.section(entry).map(|_| ()).map_err(|e| e.to_string())))),
+        ("Document::fields", Box::new(|b: &[u8]| in_a_document(b, |doc, entry| doc.fields(entry).map(|_| ()).map_err(|e| e.to_string())))),
+        ("VsfSection::parse", Box::new(|b: &[u8]| VsfSection::parse(b, &mut 0).map(|_| ()))),
+        ("skip_section", Box::new(|b: &[u8]| skip_section(b, &mut 0).map(|_| ()).map_err(|e| e.to_string()))),
+        // The value parser reads a section wherever a value is read: the whole body as one nested section.
+        ("the value parser", Box::new(|b: &[u8]| vsf::parse(b, &mut 0).map(|_| ()).map_err(|e| e.to_string()))),
+    ]
+}
+
+/// The error names the offset of the comma, or of the byte standing where a comma is missing.
+fn names_offset(reader: &str, case: &str, error: &str, at: usize) {
+    assert!(error.contains(&format!(" at {at}")), "{reader}, {case}: the error does not name offset {at}: {error}");
+}
+
+#[test]
+fn stray_commas_every_reader_every_level() {
+    let good = comma_sample().encode();
+    let all = multis(&good);
+    assert_eq!(all.len(), 4, "pair at the top, twin, pair in slot, pair in deeper: {all:?}");
+    assert!(all.iter().any(|m| m.depth == 2), "{all:?}");
+
+    for (reader, read) in comma_exact_readers() {
+        read(&good).unwrap_or_else(|e| panic!("{reader} refused the fields of several values a writer wrote: {e}"));
+        for m in &all {
+            for (case, bad, at) in comma_cases(&good, *m) {
+                match read(&bad) {
+                    Ok(()) => panic!("{reader} read {case} at depth {}", m.depth),
+                    Err(e) => names_offset(reader, case, &e, at),
+                }
+            }
+        }
+    }
+
+    // What the writers' values read back as, commas and all.
+    let back = VsfSection::parse(&good, &mut 0).expect("it reads");
+    assert_eq!(back.fields[1].values.len(), 3);
+    assert_eq!(back.nested_sections("twin").count(), 2);
+    let strict = SectionBuilder::parse_strict(comma_schema(), &good).expect("it reads");
+    assert_eq!(strict.get("pair").expect("pair").len(), 3);
+    assert_eq!(strict.get_nested("twin").len(), 2);
+}
+
+/// The two field readers themselves, handed one field.
+#[test]
+fn stray_commas_the_field_readers() {
+    use vsf::file_format::VsfField;
+    let mut field = VsfField::new("pair");
+    for n in 0..3u8 {
+        field.add_value(VsfType::u3(n));
+    }
+    let good = field.flatten();
+    let name_end = {
+        let mut p = 1;
+        vsf::parse(&good, &mut p).expect("the name");
+        p
+    };
+    // `(` name `:` u3 0 `,` u3 1 `,` u3 2 `)`: a u3 is three bytes.
+    let m = Multi { first: name_end + 1, comma: name_end + 4, close: good.len() - 1, depth: 0 };
+
+    let mut ptr = 0;
+    assert_eq!(VsfField::parse(&good, &mut ptr).expect("VsfField::parse reads it").values.len(), 3);
+    assert_eq!(ptr, good.len());
+    let mut ptr = 0;
+    assert_eq!(skip_field(&good, &mut ptr).expect("skip_field reads it").values.len(), 3);
+    assert_eq!(ptr, good.len());
+
+    for (case, bad, at) in comma_cases(&good, m) {
+        match VsfField::parse(&bad, &mut 0) {
+            Ok(_) => panic!("VsfField::parse read {case}"),
+            Err(e) => names_offset("VsfField::parse", case, &e, at),
+        }
+        match skip_field(&bad, &mut 0) {
+            Ok(_) => panic!("skip_field read {case}"),
+            Err(e) => names_offset("skip_field", case, &e.to_string(), at),
+        }
+    }
+
+    // A `:` with no value after it is no writer's either: a field with no values is `(` name `)`.
+    let mut empty = good[..name_end + 1].to_vec();
+    empty.push(b')');
+    assert!(VsfField::parse(&empty, &mut 0).is_err());
+    assert!(skip_field(&empty, &mut 0).is_err());
+    let flag = VsfField::new("pair").flatten();
+    assert_eq!(flag.len(), name_end + 1);
+    assert!(VsfField::parse(&flag, &mut 0).expect("a flag reads").values.is_empty());
+    assert!(skip_field(&flag, &mut 0).expect("a flag reads").values.is_empty());
+}
+
+#[test]
+fn stray_commas_the_windowed_walk() {
+    // Past the walk's window (2^16 bytes), so `Document::fields` reads a step at a time.
+    let mut section = comma_sample();
+    section.add_field("bulk", VsfType::v(b'r', vec![0x5A; 1 << 17]));
+    section.add_field_multi("after", vec![VsfType::u3(1), VsfType::u3(2)]);
+    let good = section.encode();
+    let all = multis(&good);
+    assert_eq!(all.len(), 5);
+
+    let read = |body: &[u8]| -> Result<usize, String> {
+        let file = VsfBuilder::new().add_unboxed("sample", body.to_vec()).build().expect("the file builds");
+        let remote = Remote { bytes: file, largest: Cell::new(0) };
+        let doc = Document::open(&remote).map_err(|e| e.to_string())?;
+        let entry = doc.entry("sample").expect("the entry").clone();
+        let fields = doc.fields(&entry).map_err(|e| e.to_string())?;
+        assert!(remote.largest.get() < 1 << 17, "the walk read the bulk payload");
+        Ok(fields.len())
+    };
+
+    assert_eq!(read(&good).expect("the windowed walk reads what the writer wrote"), section.fields.len());
+    for m in all {
+        for (case, bad, at) in comma_cases(&good, m) {
+            match read(&bad) {
+                Ok(_) => panic!("the windowed walk read {case} at depth {}", m.depth),
+                // A nested section is read whole from a window of the source, so its offsets count from that window: only the top level's are the body's.
+                Err(e) if m.depth == 0 => names_offset("the windowed walk", case, &e, at),
+                Err(_) => {}
+            }
+        }
+    }
+}
+
+/// Re-seal a hand-edited document: hp first, then hb over the file with hp filled, so the integrity checks pass and only the structure is on trial.
+fn reseal(mut doc: Vec<u8>) -> Vec<u8> {
+    let hp = vsf::verification::compute_provenance_hash(&doc).expect("hp");
+    vsf::verification::fill_provenance_hash(&mut doc, &hp).expect("fill hp");
+    let hb = vsf::verification::compute_file_hash(&doc).expect("hb");
+    vsf::verification::write_file_hash(doc, &hb).expect("fill hb")
+}
+
+/// A verified read refuses a stray comma in any body, read or not, as it refuses a stray byte; and the header's own fields are held to the same grammar.
+#[test]
+fn stray_commas_a_verified_read_and_the_header() {
+    let file = VsfBuilder::new().add_section_direct(comma_sample()).build().expect("the file builds");
+    let (_, header_end) = read_verified(&file, None).expect("the verified read takes what the builder wrote");
+    assert_eq!(file[header_end], b'[');
+    assert_eq!(*file.last().unwrap(), b']', "the body is the last thing in the file");
+    let body = &file[header_end..];
+    for m in multis(body) {
+        for (case, bad, at) in comma_cases(body, m) {
+            let mut tampered = file[..header_end].to_vec();
+            tampered.extend_from_slice(&bad);
+            let tampered = reseal(tampered);
+            vsf::verification::is_original(&tampered).expect("integrity holds: only the structure is on trial");
+            match read_verified(&tampered, None) {
+                Ok(_) => panic!("a verified read took {case} at depth {}", m.depth),
+                Err(e) => names_offset("read_verified", case, &e, header_end + at),
+            }
+        }
+    }
+
+    // A stray byte inside a nested section, at any depth, is refused by the verified read too: it walks nested sections itself.
+    for (start, _) in nested_spans(body) {
+        let at = places(body, start);
+        for offset in [at.before_first, at.after_last] {
+            let mut tampered = file[..header_end].to_vec();
+            tampered.extend_from_slice(&with_stray(body, offset, b' '));
+            let error = read_verified(&reseal(tampered), None).expect_err("a verified read took a stray byte inside a nested section");
+            names("read_verified", "inside a nested section", &error, header_end + offset, b' ');
+        }
+    }
+
+    // The header's table of contents entry, `(name:o,b,n)`: found from the header's end, the last `(` before its `>`.
+    assert_eq!(file[header_end - 1], b'>');
+    let entry_open = file[..header_end].iter().rposition(|&b| b == b'(').expect("an entry");
+    let mut ptr = entry_open;
+    let entry = skip_field(&file, &mut ptr).expect("the entry is a field");
+    assert_eq!(ptr, header_end - 1);
+    assert_eq!(entry.values.len(), 3, "offset, length and count");
+    let m = Multi { first: entry.values[0].start, comma: entry.values[0].end, close: entry.values[2].end, depth: 0 };
+    for (case, bad, at) in comma_cases(&file, m) {
+        match VsfHeader::decode(&bad) {
+            Ok(_) => panic!("VsfHeader::decode read {case} in a header field"),
+            Err(e) => names_offset("VsfHeader::decode", case, &e, at),
+        }
+        assert!(read_verified(&bad, None).is_err(), "a verified read took {case} in a header field");
+        // The provenance hash's own walk of the header, which no decode stands in front of.
+        match vsf::verification::compute_provenance_hash(&bad) {
+            Ok(_) => panic!("the provenance walk read {case} in a header field"),
+            Err(e) => names_offset("compute_provenance_hash", case, &e, at),
+        }
+    }
+}
+
+/// The section inspector prints a field of several values, and says where a stray comma is.
+#[cfg(feature = "inspect")]
+#[test]
+fn stray_commas_the_inspector() {
+    let good = comma_sample().encode();
+    let shown = vsf::inspect::strip_ansi(&vsf::inspect::inspect_section(&good).expect("the inspector prints it"));
+    assert!(!shown.contains("parse error"), "{shown}");
+    for m in multis(&good) {
+        for (case, bad, at) in comma_cases(&good, m) {
+            let shown = vsf::inspect::strip_ansi(&vsf::inspect::inspect_section(&bad).expect("the inspector prints it"));
+            assert!(shown.contains("parse error") && shown.contains(&format!(" at {at}")), "{case} at depth {}: {shown}", m.depth);
+        }
+    }
+}
+
+/// The key file loader reads a field by the same grammar: a field of several values reads (its first is the key), and a stray comma is refused.
+#[cfg(feature = "crypto")]
+#[test]
+fn stray_commas_the_key_loader() {
+    use ed25519_dalek::SigningKey;
+    let secret = SigningKey::from_bytes(&[7u8; 32]);
+    let mut section = VsfSection::new("device_key");
+    section.add_field_multi("secret", vec![VsfType::ke(secret.to_bytes().to_vec()), VsfType::u3(1)]);
+    section.add_field_multi("public", vec![VsfType::ke(secret.verifying_key().to_bytes().to_vec()), VsfType::u3(1)]);
+    let good = section.encode_far();
+    let mut open = 0;
+    vsf::container::skip::section_open(&good, &mut open).expect("the far form opens");
+
+    let dir = std::env::temp_dir().join(format!("vsf-stray-comma-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let load = |body: &[u8]| {
+        let path = dir.join("key.vsf");
+        std::fs::write(&path, VsfBuilder::new().add_unboxed("device_key", body.to_vec()).build().unwrap()).unwrap();
+        vsf::decrypt::Keypair::load_from_vsf(&path).map(|_| ())
+    };
+    load(&good).expect("the loader reads a field of several values");
+    let mut ptr = open;
+    while good[ptr] == b'(' {
+        let field = skip_field(&good, &mut ptr).expect("a field");
+        let m = Multi { first: field.values[0].start, comma: field.values[0].end, close: field.values[1].end, depth: 0 };
+        for (case, bad, _) in comma_cases(&good, m) {
+            let error = match load(&bad) {
+                Ok(()) => panic!("the key loader read {case}"),
+                Err(e) => e,
+            };
+            assert!(error.contains("comma"), "{case}: {error}");
+        }
+    }
+    // A field left open, `(secret:ke…` with no `)` before the next field, was read until 2026-12-09.
+    let mut ptr = open;
+    let first = skip_field(&good, &mut ptr).expect("a field");
+    let mut unclosed = good.clone();
+    unclosed.remove(first.values[1].end);
+    assert!(load(&unclosed).is_err(), "the key loader read a field with no ')'");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

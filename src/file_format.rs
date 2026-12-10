@@ -707,6 +707,33 @@ pub(crate) fn stray_byte_msg(what: &str, data: &[u8], at: usize) -> String {
     }
 }
 
+/// A field's values are exact: `(` name `)` or `(` name `:` value {`,` value} `)` (the owner, 2026-12-09: "Refuse stray commas").
+/// Every writer puts them so: `VsfField::flatten`, the schema's `FieldValue::flatten`, `encode_nested`, the far form's tail fields and the header's table of contents write the `:` only before a first value and a `,` only between one value and the next.
+/// This is the check where a value must start, `byte` the one at `at`: just past the `:` (`first`) or just past a `,`. A comma there is a leading or doubled one, a `)` an empty `:` or a trailing comma.
+// WHY/PROOF: `byte` is `data.get(at)` on untrusted input, None at its end; that is the "end of data" error instead of an out-of-bounds panic.
+pub(crate) fn value_start(what: &str, byte: Option<u8>, at: usize, first: bool) -> Result<(), String> {
+    match (byte, first) {
+        (None, _) => Err(format!("{what}: end of data at {at} where a value must start")),
+        (Some(b','), true) => Err(format!("{what}: leading comma at {at}, no value before it")),
+        (Some(b','), false) => Err(format!("{what}: doubled comma at {at}, no value between it and the one before")),
+        (Some(b')'), true) => Err(format!("{what}: ':' with no value, the field closes at {at}")),
+        // Not first, so the byte before `at` is the comma just read and `at` is at least 1.
+        (Some(b')'), false) => Err(format!("{what}: trailing comma at {}, no value after it", at - 1)),
+        _ => Ok(()),
+    }
+}
+
+/// The check just past a value, `byte` the one at `at`: true at a `,` (another value must follow it), false at the field's `)`. Any other byte is a value with no comma before it, or a stray byte.
+// WHY/PROOF: as `value_start`, `byte` is None at the end of untrusted input.
+pub(crate) fn value_end(what: &str, byte: Option<u8>, at: usize) -> Result<bool, String> {
+    match byte {
+        None => Err(format!("{what}: end of data at {at} inside a field")),
+        Some(b',') => Ok(true),
+        Some(b')') => Ok(false),
+        Some(byte) => Err(format!("{what}: stray byte G#{byte:02X} at {at} after a value, where only a ',' and another value or the closing ')' may stand (a missing comma)")),
+    }
+}
+
 /// The error [`VsfHeader::decode_strict`] gives for a header with no closing `>` (security audit VSF-15).
 pub const HEADER_UNCLOSED: &str = "header has no closing '>'";
 
@@ -823,25 +850,10 @@ impl VsfField {
         if *ptr < data.len() && data[*ptr] == b':' {
             *ptr += 1;
 
-            // Parse values until ')'
+            // A value, then a comma and another, until ')': exactly what `flatten` writes, so a comma stands only between two values.
+            let mut first = true;
             loop {
-                if *ptr >= data.len() {
-                    return Err("Unexpected end of data in field".to_string());
-                }
-
-                if data[*ptr] == b')' {
-                    break;
-                }
-
-                // Skip comma separator
-                if data[*ptr] == b',' {
-                    *ptr += 1;
-                    if *ptr >= data.len() {
-                        return Err("Unexpected end of data after comma".to_string());
-                    }
-                }
-
-                // Parse value
+                value_start(&format!("field '{name}'"), data.get(*ptr).copied(), *ptr, first)?;
                 let mut value = crate::parse(data, ptr)
                     .map_err(|e| format!("VsfField: Failed to parse value: {}", e))?;
                 // A nested section is named by the field that holds it; the value parser does not know which that is.
@@ -849,6 +861,11 @@ impl VsfField {
                     nested.name = name.as_str().into();
                 }
                 values.push(value);
+                if !value_end(&format!("field '{name}'"), data.get(*ptr).copied(), *ptr)? {
+                    break;
+                }
+                *ptr += 1;
+                first = false;
             }
         }
 
@@ -1715,6 +1732,7 @@ pub(crate) fn parse_nested(data: &[u8], ptr: &mut usize) -> Result<NestedSection
                         Some(b':') => {
                             *ptr += 1;
                             // The first value, or the `[` of a section that is the first value.
+                            value_start(&format!("nested section: field '{}'", field.name), data.get(*ptr).copied(), *ptr, true).map_err(DecodeError::InvalidDataMsg)?;
                             match data.get(*ptr) {
                                 None => return Err(eof("a field")),
                                 Some(b'[') => {
@@ -1755,6 +1773,7 @@ pub(crate) fn parse_nested(data: &[u8], ptr: &mut usize) -> Result<NestedSection
             }
             Some(b',') => {
                 *ptr += 1;
+                value_start(&format!("nested section: field '{}'", field.name), data.get(*ptr).copied(), *ptr, false).map_err(DecodeError::InvalidDataMsg)?;
                 match data.get(*ptr) {
                     None => return Err(eof("a field")),
                     Some(b'[') => {
@@ -1765,7 +1784,7 @@ pub(crate) fn parse_nested(data: &[u8], ptr: &mut usize) -> Result<NestedSection
                     Some(_) => field.values.push(crate::parse(data, ptr)?),
                 }
             }
-            Some(&other) => return Err(DecodeError::InvalidDataMsg(format!("nested section: expected ',' or ')' after a value at {}, found byte {other}", *ptr))),
+            Some(&other) => return Err(DecodeError::InvalidDataMsg(format!("nested section: field '{}': stray byte G#{other:02X} at {} after a value, where only a ',' and another value or the closing ')' may stand (a missing comma)", field.name, *ptr))),
         }
     }
 }

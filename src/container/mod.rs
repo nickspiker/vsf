@@ -310,25 +310,26 @@ impl<S: ByteSource> Document<S> {
                     let mut values = Vec::new();
                     if w.byte(pos)? == Some(b':') {
                         pos += 1;
+                        // The same exact grammar as the whole walk (`skip::skip_field`): a value, then a comma and another, until `)`.
+                        let mut first = true;
                         loop {
-                            match w.byte(pos)? {
-                                None => return Err(ContainerError::Parse("field: unexpected end".into())),
-                                Some(b')') => break,
-                                Some(b',') => pos += 1,
-                                Some(_) => {
-                                    let (mut kind, n) = w.run(pos, skip::skip_value_within)?;
-                                    match &mut kind {
-                                        ValueKind::Packed { data_start, .. } | ValueKind::Wrapped { data_start, .. } => *data_start += pos as usize,
-                                        ValueKind::Other(_) => {}
-                                    }
-                                    values.push(ValueSpan { start: pos as usize, end: (pos + n) as usize, kind });
-                                    pos += n;
-                                }
+                            crate::file_format::value_start(&format!("field '{name}'"), w.byte(pos)?, pos as usize, first).map_err(ContainerError::Parse)?;
+                            let (mut kind, n) = w.run(pos, skip::skip_value_within)?;
+                            match &mut kind {
+                                ValueKind::Packed { data_start, .. } | ValueKind::Wrapped { data_start, .. } => *data_start += pos as usize,
+                                ValueKind::Other(_) => {}
                             }
+                            values.push(ValueSpan { start: pos as usize, end: (pos + n) as usize, kind });
+                            pos += n;
+                            if !crate::file_format::value_end(&format!("field '{name}'"), w.byte(pos)?, pos as usize).map_err(ContainerError::Parse)? {
+                                break;
+                            }
+                            pos += 1;
+                            first = false;
                         }
                     }
                     if w.byte(pos)? != Some(b')') {
-                        return Err(ContainerError::Parse(format!("expected ')' at {pos}")));
+                        return Err(ContainerError::Parse(format!("field '{name}': expected ':' or ')' after the field's name at {pos}")));
                     }
                     pos += 1;
                     fields.push(FieldSpan { name, values });

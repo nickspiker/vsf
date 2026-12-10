@@ -625,8 +625,12 @@ impl SectionBuilder {
             if ptr < section_bytes.len() && section_bytes[ptr] == b':' {
                 ptr += 1; // Skip ':'
 
-                // Parse comma-separated values
+                // Parse comma-separated values: a value, then a comma and another, until ')', exactly as `FieldValue::flatten` writes them.
+                let mut first = true;
                 loop {
+                    // WHY/PROOF: `.get` reads untrusted bytes at a pointer that may be their end; None is the "end of data" error instead of an out-of-bounds panic.
+                    crate::file_format::value_start(&format!("field '{field_name}'"), section_bytes.get(ptr).copied(), ptr, first).map_err(ValidationError::Custom)?;
+                    first = false;
                     // Parse a value
                     let mut value = parse(section_bytes, &mut ptr).map_err(|e| {
                         ValidationError::Custom(format!(

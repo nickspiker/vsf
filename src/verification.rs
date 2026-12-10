@@ -499,20 +499,26 @@ fn header_signature_spans(vsf_bytes: &[u8], spans: &mut Vec<(usize, usize)>) -> 
         if vsf_bytes[pointer] == b'(' {
             pointer += 1;
             let _name = parse(vsf_bytes, &mut pointer).map_err(|e| format!("Header field name at byte {}: {}", pointer, e))?;
-            if pointer < vsf_bytes.len() && vsf_bytes[pointer] == b':' {
+            // A header field's values are exact, as `VsfHeader::encode` writes them: a `:`, then values with one comma between each two, then `)`.
+            // WHY/PROOF: `.get` reads untrusted header bytes at a pointer that may be their end; None is an Err here instead of an out-of-bounds panic.
+            if vsf_bytes.get(pointer) == Some(&b':') {
                 pointer += 1;
-            }
-            while pointer < vsf_bytes.len() && vsf_bytes[pointer] != b')' {
-                if vsf_bytes[pointer] == b',' {
+                let mut first = true;
+                loop {
+                    crate::file_format::value_start("header field", vsf_bytes.get(pointer).copied(), pointer, first)?;
+                    let value = parse(vsf_bytes, &mut pointer).map_err(|e| format!("Header field value at byte {}: {}", pointer, e))?;
+                    zero_if_signature(&value, pointer);
+                    if !crate::file_format::value_end("header field", vsf_bytes.get(pointer).copied(), pointer)? {
+                        break;
+                    }
                     pointer += 1;
-                    continue;
+                    first = false;
                 }
-                let value = parse(vsf_bytes, &mut pointer).map_err(|e| format!("Header field value at byte {}: {}", pointer, e))?;
-                zero_if_signature(&value, pointer);
             }
-            if pointer < vsf_bytes.len() && vsf_bytes[pointer] == b')' {
-                pointer += 1;
+            if vsf_bytes.get(pointer) != Some(&b')') {
+                return Err(format!("{}: expected ':' or ')' after the field's name", crate::file_format::stray_byte_msg("header field", vsf_bytes, pointer)));
             }
+            pointer += 1;
         } else {
             let value = parse(vsf_bytes, &mut pointer).map_err(|e| format!("Header value at byte {}: {}", pointer, e))?;
             zero_if_signature(&value, pointer);
@@ -1122,33 +1128,33 @@ fn find_section_signature_position(vsf_bytes: &[u8], section_name: &str) -> Resu
                 _ => return Err("Expected field name".to_string()),
             };
 
-            // Skip colon separator if present
-            if pointer < vsf_bytes.len() && vsf_bytes[pointer] == b':' {
-                pointer += 1;
-            }
-
-            // Parse field values until ')'
+            // The field's values, exact as `VsfHeader::encode` writes them: a `:`, then values with one comma between each two, then `)`.
+            // WHY/PROOF: `.get` reads untrusted header bytes at a pointer that may be their end; None is an Err here instead of an out-of-bounds panic.
             let mut found_sig_position = None;
-            while pointer < vsf_bytes.len() && vsf_bytes[pointer] != b')' {
-                // Skip comma separators
-                if vsf_bytes[pointer] == b',' {
-                    pointer += 1;
-                    continue;
-                }
+            if vsf_bytes.get(pointer) == Some(&b':') {
+                pointer += 1;
+                let mut first = true;
+                loop {
+                    crate::file_format::value_start("header field", vsf_bytes.get(pointer).copied(), pointer, first)?;
+                    let value = parse(vsf_bytes, &mut pointer).map_err(|e| e.to_string())?;
 
-                let value = parse(vsf_bytes, &mut pointer).map_err(|e| e.to_string())?;
-
-                // If this is a signature and we're in the right section
-                if field_name == section_name {
-                    if let VsfType::ge(sig_bytes) = value {
-                        found_sig_position = Some(pointer - sig_bytes.len());
+                    // If this is a signature and we're in the right section
+                    if field_name == section_name {
+                        if let VsfType::ge(sig_bytes) = value {
+                            found_sig_position = Some(pointer - sig_bytes.len());
+                        }
                     }
+                    if !crate::file_format::value_end("header field", vsf_bytes.get(pointer).copied(), pointer)? {
+                        break;
+                    }
+                    pointer += 1;
+                    first = false;
                 }
             }
-
-            if pointer < vsf_bytes.len() && vsf_bytes[pointer] == b')' {
-                pointer += 1; // skip ')'
+            if vsf_bytes.get(pointer) != Some(&b')') {
+                return Err(format!("{}: expected ':' or ')' after the field's name", crate::file_format::stray_byte_msg("header field", vsf_bytes, pointer)));
             }
+            pointer += 1; // skip ')'
 
             // Check if this was our target section
             if field_name == section_name {
@@ -1320,12 +1326,13 @@ pub fn read_verified(
 }
 
 /// Security audit VSF-15: [`crate::VsfSection::parse`] once stepped over any byte between fields that is not a `(`, so a body with stray bytes decoded to the same section as the body without them (it refuses them itself since 2026-12-09).
-/// A verified read refuses that for every body, read or not: walking every structured body the table of contents names, the byte at each field boundary must open a field or close the section.
+/// A verified read refuses that for every body, read or not: walking every structured body the table of contents names, the byte at each field boundary must open a field or close the section, in the body and in every section nested in it.
 /// Every vsf writer (section encode, far form, encrypted form, SectionBuilder, the appender) puts fields edge to edge, so an honest document always passes.
-/// Only a stray byte is refused: a body this walk cannot follow (a value type this build does not decode, a truncation, an entry not pointing at a `[`) ends the walk for that body, and the section readers report it as they always did.
+/// A field's commas are held to the same grammar (2026-12-09): one between each two values, none leading, trailing, doubled or missing.
+/// Only those are refused: a body this walk cannot follow (a value type this build does not decode, a truncation, an entry not pointing at a `[`) ends the walk for that body, and the section readers report it as they always did.
 /// The walk locates bulk payloads (`p`, `v`) without copying them.
 fn section_bodies_strict(doc: &[u8], header: &crate::file_format::VsfHeader, header_end: usize) -> Result<(), String> {
-    use crate::container::skip::{section_open, skip_field};
+    use crate::container::skip::{check_fields, section_open, BodyFault};
     for entry in &header.fields {
         // A header-only entry or an unboxed blob has no children, so no structured body to walk.
         if entry.child_count == 0 {
@@ -1341,17 +1348,10 @@ fn section_bodies_strict(doc: &[u8], header: &crate::file_format::VsfHeader, hea
         if section_open(doc, &mut ptr).is_err() {
             continue;
         }
-        loop {
-            // WHY/PROOF: `ptr` walks untrusted bytes and a truncated body runs out before its `]`; `.get` ends the walk there instead of panicking.
-            match doc.get(ptr) {
-                Some(b'(') => {
-                    if skip_field(doc, &mut ptr).is_err() {
-                        break;
-                    }
-                }
-                Some(b']') | None => break,
-                Some(&b) => return Err(format!("section '{}' has a stray byte G#{:02X} at {} between its fields", entry.name, b, ptr)),
-            }
+        match check_fields(doc, &mut ptr) {
+            // A byte no writer puts between fields, a comma no writer puts in a field (leading, doubled, trailing) or one missing between two values, at any depth of nesting.
+            Err(BodyFault::Grammar(why)) => return Err(format!("section '{}': {why}", entry.name)),
+            Ok(()) | Err(BodyFault::Unread) => {}
         }
     }
     Ok(())

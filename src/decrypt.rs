@@ -78,27 +78,11 @@ impl Keypair {
 
         while ptr < bytes.len() && bytes[ptr] != b']' {
             if bytes[ptr] == b'(' {
-                ptr += 1;
-
-                // Parse field name
-                let field_name = match parse(&bytes, &mut ptr)
-                    .map_err(|e| format!("Parse field name: {}", e))?
-                {
-                    VsfType::d(name) => name.into_string(),
-                    _ => return Err("Expected field name".to_string()),
-                };
-
-                // Check for ':' and parse value
-                if ptr < bytes.len() && bytes[ptr] == b':' {
-                    ptr += 1;
-                    let value =
-                        parse(&bytes, &mut ptr).map_err(|e| format!("Parse field value: {}", e))?;
-                    fields.push((field_name, value));
-                }
-
-                // Skip ')'
-                if ptr < bytes.len() && bytes[ptr] == b')' {
-                    ptr += 1;
+                // The field reader every section uses: `(` name `)` or `(` name `:` value {`,` value} `)`, exactly, closed by its `)`.
+                let field = crate::file_format::VsfField::parse(&bytes, &mut ptr).map_err(|e| format!("key file section: {e}"))?;
+                // A key is its field's one value; a field's first value is the one read here, as it was when only one was read.
+                if let Some(value) = field.values.into_iter().next() {
+                    fields.push((field.name, value));
                 }
             } else {
                 // Fields sit edge to edge in every section a writer makes, so this byte is one no writer produced.

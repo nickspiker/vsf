@@ -87,8 +87,10 @@ pub fn skip_value_within(data: &[u8], ptr: &mut usize, limit: usize) -> Result<V
     }
 }
 
-/// Walk one field `(name[:v,v,…])` at `ptr`.
+/// Walk one field `(name[:v,v,…])` at `ptr`. The grammar is the writers', exact: `(` name `)` or `(` name `:` value {`,` value} `)`, a comma only between two values.
+// WHY/PROOF: every `.get` here reads untrusted bytes at a pointer that may be their end; None becomes an Err instead of an out-of-bounds panic.
 pub fn skip_field(data: &[u8], ptr: &mut usize) -> Result<FieldSpan, DecodeError> {
+    use crate::file_format::{value_end, value_start};
     if data.get(*ptr) != Some(&b'(') {
         return Err(DecodeError::Other(format!("expected '(' at {}", *ptr)));
     }
@@ -97,31 +99,98 @@ pub fn skip_field(data: &[u8], ptr: &mut usize) -> Result<FieldSpan, DecodeError
     let mut values = Vec::new();
     if data.get(*ptr) == Some(&b':') {
         *ptr += 1;
+        let mut first = true;
         loop {
-            match data.get(*ptr) {
-                None => return Err(eof("field")),
-                Some(b')') => break,
-                Some(b',') => {
-                    *ptr += 1;
-                    continue;
-                }
-                Some(_) => {
-                    let start = *ptr;
-                    let mut kind = skip_value(data, ptr)?;
-                    // A nested section is named by the field that holds it. It is small data beside a plane, so it is parsed whole, bulk values inside it included.
-                    if let ValueKind::Other(VsfType::section(nested)) = &mut kind {
-                        nested.name = name.clone();
-                    }
-                    values.push(ValueSpan { start, end: *ptr, kind });
-                }
+            value_start(&format!("field '{name}'"), data.get(*ptr).copied(), *ptr, first).map_err(DecodeError::Other)?;
+            let start = *ptr;
+            let mut kind = skip_value(data, ptr)?;
+            // A nested section is named by the field that holds it. It is small data beside a plane, so it is parsed whole, bulk values inside it included.
+            if let ValueKind::Other(VsfType::section(nested)) = &mut kind {
+                nested.name = name.clone();
             }
+            values.push(ValueSpan { start, end: *ptr, kind });
+            if !value_end(&format!("field '{name}'"), data.get(*ptr).copied(), *ptr).map_err(DecodeError::Other)? {
+                break;
+            }
+            *ptr += 1;
+            first = false;
         }
     }
     if data.get(*ptr) != Some(&b')') {
-        return Err(DecodeError::Other(format!("expected ')' at {}", *ptr)));
+        return Err(DecodeError::Other(format!("{}: expected ':' or ')' after the field's name", crate::file_format::stray_byte_msg(&format!("field '{name}'"), data, *ptr))));
     }
     *ptr += 1;
     Ok(FieldSpan { name, values })
+}
+
+/// Why [`check_fields`] stopped: the punctuation is not what a writer produces (a stray byte, a stray or missing comma), or the walk cannot follow the body (a name or value that does not decode, which may be a type this build does not read, or a truncation).
+pub(crate) enum BodyFault {
+    Grammar(String),
+    Unread,
+}
+
+impl From<DecodeError> for BodyFault {
+    fn from(_: DecodeError) -> Self {
+        BodyFault::Unread
+    }
+}
+
+/// The punctuation of a section body from just past its opening (`section_open`) to its `]`, nested sections included at every depth, building nothing: fields edge to edge, each `(` name `)` or `(` name `:` value {`,` value} `)`.
+/// For the verified read, which refuses a `Grammar` fault and leaves an `Unread` body to the section's own reader.
+/// A nested section is walked here and never handed to the value parser, so its faults are told apart too; the depth is one counter, so a deep input costs no stack and no heap.
+// WHY/PROOF: every `.get` here reads untrusted bytes at a pointer that may be their end; None is the `Unread` answer instead of an out-of-bounds panic.
+pub(crate) fn check_fields(data: &[u8], ptr: &mut usize) -> Result<(), BodyFault> {
+    use crate::file_format::{stray_byte_msg, value_end, value_start};
+    enum At {
+        Boundary,
+        ValueStart(bool),
+        ValueEnd,
+    }
+    let mut at = At::Boundary;
+    // Nested sections open around the pointer; each is a value of a field of the one outside it.
+    let mut depth = 0usize;
+    loop {
+        let byte = *data.get(*ptr).ok_or(BodyFault::Unread)?;
+        match at {
+            At::Boundary => match byte {
+                b']' => {
+                    *ptr += 1;
+                    if depth == 0 {
+                        return Ok(());
+                    }
+                    depth -= 1;
+                    at = At::ValueEnd;
+                }
+                b'(' => {
+                    *ptr += 1;
+                    field_name(data, ptr)?;
+                    match data.get(*ptr) {
+                        None => return Err(BodyFault::Unread),
+                        Some(b':') => at = At::ValueStart(true),
+                        Some(b')') => {}
+                        Some(_) => return Err(BodyFault::Grammar(format!("{}: expected ':' or ')' after a field's name", stray_byte_msg("field", data, *ptr)))),
+                    }
+                    *ptr += 1;
+                }
+                _ => return Err(BodyFault::Grammar(format!("{} between fields: neither a field's '(' nor the closing ']'", stray_byte_msg("section", data, *ptr)))),
+            },
+            At::ValueStart(first) => {
+                value_start("field", Some(byte), *ptr, first).map_err(BodyFault::Grammar)?;
+                if byte == b'[' {
+                    *ptr += 1;
+                    depth += 1;
+                    at = At::Boundary;
+                } else {
+                    skip_value(data, ptr)?;
+                    at = At::ValueEnd;
+                }
+            }
+            At::ValueEnd => {
+                at = if value_end("field", Some(byte), *ptr).map_err(BodyFault::Grammar)? { At::ValueStart(false) } else { At::Boundary };
+                *ptr += 1;
+            }
+        }
+    }
 }
 
 /// A field's name, the `d` value just past its `(`.
