@@ -4,6 +4,7 @@ use crate::decoding::traits::DecodeError;
 use crate::prelude::*;
 use crate::types::VsfType;
 use spirix::*;
+use crate::types::spirix_wide::{marker_char, marker_value, wire_len, WideCircle, WideScalar, WIDE_EXPONENT_FIRST, WIDE_EXPONENT_LAST, WIDE_MARKER_FIRST, WIDE_MARKER_LAST};
 
 pub fn parse_spirix_scalar(data: &[u8], pointer: &mut usize) -> Result<VsfType, DecodeError> {
     // Parse F and E markers
@@ -44,6 +45,10 @@ pub fn parse_spirix_scalar(data: &[u8], pointer: &mut usize) -> Result<VsfType, 
         (b'7', b'5') => parse_scalar_f7e5(data, pointer),
         (b'7', b'6') => parse_scalar_f7e6(data, pointer),
         (b'7', b'7') => parse_scalar_f7e7(data, pointer),
+        (f, e) if wide_rung(f, e).is_some() => {
+            let (f, e) = wide_rung(f, e).unwrap();
+            Ok(VsfType::s_wide(WideScalar::from_wire(f, e, take_wide(data, pointer, f, e, 1)?)))
+        }
         _ => Err(DecodeError::InvalidDataMsg(
             format!(
                 "Unsupported Spirix Scalar type: F{}E{}",
@@ -93,6 +98,10 @@ pub fn parse_spirix_circle(data: &[u8], pointer: &mut usize) -> Result<VsfType, 
         (b'7', b'5') => parse_circle_f7e5(data, pointer),
         (b'7', b'6') => parse_circle_f7e6(data, pointer),
         (b'7', b'7') => parse_circle_f7e7(data, pointer),
+        (f, e) if wide_rung(f, e).is_some() => {
+            let (f, e) = wide_rung(f, e).unwrap();
+            Ok(VsfType::c_wide(WideCircle::from_wire(f, e, take_wide(data, pointer, f, e, 2)?)))
+        }
         _ => Err(DecodeError::InvalidDataMsg(
             format!(
                 "Unsupported Spirix Circle type: F{}E{}",
@@ -101,6 +110,30 @@ pub fn parse_spirix_circle(data: &[u8], pointer: &mut usize) -> Result<VsfType, 
             .into(),
         )),
     }
+}
+
+// ==================== PAST THE PRIMITIVE RUNGS ====================
+
+/// The two markers of a Spirix type past the primitive rungs, as numbers: a fraction `8`–`Z` with an exponent `4`–`7`. `None` for any other pair: no such type exists. (An 8-bit exponent cannot count the bits of a fraction this wide, and one past 128 bits is range nothing reaches.)
+fn wide_rung(f_marker: u8, e_marker: u8) -> Option<(u8, u8)> {
+    let f = marker_value(f_marker)?;
+    let e = marker_value(e_marker)?;
+    ((WIDE_MARKER_FIRST..=WIDE_MARKER_LAST).contains(&f) && (WIDE_EXPONENT_FIRST..=WIDE_EXPONENT_LAST).contains(&e)).then_some((f, e))
+}
+
+/// The bytes of a wide Scalar (`components` 1) or Circle (2) after its markers, with the pointer moved past them.
+///
+/// The length check is required: the markers are the file's claim (up to 2^33 bytes for a `cZE`), and the file may hold fewer. Without it the slice below panics on a truncated or hostile file. Because the claim is held to the bytes actually present, the reader never allocates more for a value than the file spent on it.
+fn take_wide<'a>(data: &'a [u8], pointer: &mut usize, f_marker: u8, e_marker: u8, components: u64) -> Result<&'a [u8], DecodeError> {
+    let claimed = wire_len(f_marker, e_marker, components);
+    if claimed > (data.len() - *pointer) as u64 {
+        return Err(DecodeError::UnexpectedEofMsg(
+            format!("Spirix {}{} claims {} bytes, {} remain", marker_char(f_marker), marker_char(e_marker), claimed, data.len() - *pointer).into(),
+        ));
+    }
+    let bytes = &data[*pointer..*pointer + claimed as usize];
+    *pointer += claimed as usize;
+    Ok(bytes)
 }
 
 // ==================== SCALAR PARSERS ====================

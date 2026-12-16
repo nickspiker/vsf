@@ -2020,6 +2020,10 @@ impl VsfType {
                 flat.extend_from_slice(&v.exponent.to_be_bytes());
                 flat
             }
+            #[cfg(feature = "spirix")]
+            VsfType::s_wide(v) => v.flatten(),
+            #[cfg(feature = "spirix")]
+            VsfType::c_wide(v) => v.flatten(),
             // ==================== SPIRIX SCALAR TENSORS ==================== Format: [t][dim_count][s][F][E][shape...][data...]
             #[cfg(feature = "spirix")]
             VsfType::t_s33(tensor) => {

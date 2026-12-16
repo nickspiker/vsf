@@ -21,7 +21,7 @@
 //! - **Integers**: `u0`-`u7` (unsigned), `i3`-`i7` (signed)
 //! - **IEEE Floats**: `f4` (binary16, as `F16`), `f5` (f32), `f6` (f64), `f7` (binary128, as `F128`)
 //! - **IEEE Complex**: `j5` (Complex<f32>), `j6` (Complex<f64>)
-//! - **Spirix**: `s33`-`s77` (Scalar), `c33`-`c77` (Circle)
+//! - **Spirix**: `s33`-`s77` (Scalar), `c33`-`c77` (Circle), and past the primitive rungs `s8E`-`sZE`, `c8E`-`cZE` with E in 4-7 (`types::spirix_wide`)
 //!
 //! ### Tensors
 //! - **Contiguous** (`t`): Row-major multi-dimensional arrays (1D-4D)

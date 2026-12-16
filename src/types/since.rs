@@ -138,6 +138,8 @@ since_table! {
         q_c33 => 11, q_c34 => 11, q_c35 => 11, q_c36 => 11, q_c37 => 11, q_c43 => 11, q_c44 => 11, q_c45 => 11, q_c46 => 11, q_c47 => 11,
         q_c53 => 11, q_c54 => 11, q_c55 => 11, q_c56 => 11, q_c57 => 11, q_c63 => 11, q_c64 => 11, q_c65 => 11, q_c66 => 11, q_c67 => 11,
         q_c73 => 11, q_c74 => 11, q_c75 => 11, q_c76 => 11, q_c77 => 11,
+        // Scalars and Circles past the primitive rungs (the owner, 2026-12-15: no version for them, nothing reads the format yet): marked 11 as f4 and f7 were. A reader built before them refuses the value ("Unsupported Spirix Scalar type").
+        s_wide => 11, c_wide => 11,
     }
 }
 

@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Format v11 still, and no wire change: every byte a vsf writer has ever produced reads as it did.
+## [0.11.3] - 2026-12-15
+
+Format v11 still. Every byte a vsf writer has ever produced reads as it did. One addition below is bytes that 0.11.2 and earlier cannot read: such a reader verifies the file, reads its other sections and refuses the section that holds a wide Spirix value ("Unsupported Spirix Scalar type"), cleanly and never as a misread. No version bump for it, on the owner's ruling (2026-12-15: "No version bump, I have a couple things coming in this go and nobody's using it yet so no reason").
+
+### Spirix fractions past 128 bits
+
+- **`VsfType::s_wide(WideScalar)` and `VsfType::c_wide(WideCircle)`** carry a Spirix Scalar or Circle whose fraction is wider than `i128`. On the wire: `s` or `c`, a fraction marker `8`…`Z` (the fraction is `1 << marker` bits, base 36, so `8` is 256 bits and `C` is 4096), an exponent marker `4`…`7`, the fraction big-endian (two for a Circle, real then imaginary), then the exponent. The primitive pairs `s33`…`s77` and `c33`…`c77` are unchanged.
+- **Narrowed at write, never in memory.** A value is written at the narrowest rung of 256 bits or more whose dropped low half is all zero, and read back at the width asked for. Infinity (all ones) is never narrowed and widens with ones.
+- **Needs no `spirix` feature** to hold, write, read or inspect (`WideScalar::new(&[u64], WideExponent)`). With the feature, `From<&Scalar<Int<L>, E>>` and `TryFrom<&WideScalar>` convert to and from the Spirix 0.2 types for every rung `F8`…`FC` and exponent `E4`…`E7`, and `Display` prints through them.
+- **Breaking for a patch release:** `VsfType` is not `#[non_exhaustive]`, so an exhaustive `match` on it needs the two new arms; and the optional `spirix` dependency moves from 0.1 to 0.2 (Spirix 0.2's sums floor at every exponent gap and its `Integer` trait is its own; see its CHANGELOG).
+- `types::since` lists both at 11; `tests/since.rs` pins six samples of them in `tests/fixtures/since.txt`. Tests: `tests/spirix_wide.rs` (8).
 
 ### vsf refuses stray bytes (the owner, 2026-12-09)
 

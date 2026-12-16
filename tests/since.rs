@@ -253,6 +253,15 @@ fn spirix_samples(s: &mut Vec<(String, VsfType)>) {
         s75 c75 t_s75 t_c75 q_s75 q_c75 ScalarF7E5 CircleF7E5; s76 c76 t_s76 t_c76 q_s76 q_c76 ScalarF7E6 CircleF7E6;
         s77 c77 t_s77 t_c77 q_s77 q_c77 ScalarF7E7 CircleF7E7;
     );
+
+    // Past the primitive rungs: one variant each, the rung carried by the value. A fraction with its low half zero is written a rung down (the `/narrowed` samples: a 512-bit −1.5 is 256 bits on the wire).
+    let third = ScalarF8E6::ONE / ScalarF8E6::from(3);
+    add("s_wide/86", VsfType::s_wide(third.into()));
+    add("s_wide/94", VsfType::s_wide((ScalarF9E4::ONE / ScalarF9E4::from(3)).into()));
+    add("s_wide/narrowed", VsfType::s_wide(ScalarF9E6::from(-1.5).into()));
+    add("s_wide/infinity", VsfType::s_wide(ScalarF9E4::INFINITY.into()));
+    add("c_wide/87", VsfType::c_wide((CircleF8E7::from((1.5, -0.5)) / CircleF8E7::from(3)).into()));
+    add("c_wide/narrowed", VsfType::c_wide(CircleFAE5::from((1.5, -0.5)).into()));
 }
 
 fn hex(bytes: &[u8]) -> String {

@@ -1703,6 +1703,11 @@ pub fn format_value_literal(vsf: &VsfType) -> String {
         VsfType::s76(s) => format!("{}{}", trc("s76", col_uint()), s),
         #[cfg(feature = "spirix")]
         VsfType::s77(s) => format!("{}{}", trc("s77", col_uint()), s),
+        #[cfg(feature = "spirix")]
+        VsfType::s_wide(s) => {
+            use crate::types::spirix_wide::marker_char;
+            format!("{}{}", trc(format!("s{}{}", marker_char(s.fraction_marker()), marker_char(s.exponent().marker())), col_uint()), s)
+        }
 
         // Spirix circles (25 types: c33-c77) - circle Display already includes ⦇value⦈
         #[cfg(feature = "spirix")]
@@ -1755,6 +1760,11 @@ pub fn format_value_literal(vsf: &VsfType) -> String {
         VsfType::c76(c) => format!("{}{}", trc("c76", col_uint()), c),
         #[cfg(feature = "spirix")]
         VsfType::c77(c) => format!("{}{}", trc("c77", col_uint()), c),
+        #[cfg(feature = "spirix")]
+        VsfType::c_wide(c) => {
+            use crate::types::spirix_wide::marker_char;
+            format!("{}{}", trc(format!("c{}{}", marker_char(c.fraction_marker()), marker_char(c.exponent().marker())), col_uint()), c)
+        }
 
         // Renderable objects (ro*): one line per field, value first, its name as a hint
         VsfType::rob(r) => {
@@ -2396,6 +2406,8 @@ pub fn format_value(vsf: &VsfType) -> String {
         VsfType::s76(s) => format!("{}", s),
         #[cfg(feature = "spirix")]
         VsfType::s77(s) => format!("{}", s),
+        #[cfg(feature = "spirix")]
+        VsfType::s_wide(s) => format!("{}", s),
 
         // Spirix circles - delegate to Display
         #[cfg(feature = "spirix")]
@@ -2448,6 +2460,8 @@ pub fn format_value(vsf: &VsfType) -> String {
         VsfType::c76(c) => format!("{}", c),
         #[cfg(feature = "spirix")]
         VsfType::c77(c) => format!("{}", c),
+        #[cfg(feature = "spirix")]
+        VsfType::c_wide(c) => format!("{}", c),
 
         _ => tensor_variant_literal(vsf)
             .map(|t| strip_ansi(&t))

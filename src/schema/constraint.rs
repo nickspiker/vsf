@@ -104,10 +104,10 @@ pub enum TypeConstraint {
 
     // === SPIRIX TYPES ===
     #[cfg(feature = "spirix")]
-    /// Any Spirix scalar (s33-s77)
+    /// Any Spirix scalar (s33-s77, and the rungs past them)
     AnyScalar,
     #[cfg(feature = "spirix")]
-    /// Any Spirix circle (c33-c77)
+    /// Any Spirix circle (c33-c77, and the rungs past them)
     AnyCircle,
 
     // === COLOUR TYPES ===
@@ -349,6 +349,7 @@ impl TypeConstraint {
                         | VsfType::s75(_)
                         | VsfType::s76(_)
                         | VsfType::s77(_)
+                        | VsfType::s_wide(_)
                 )
             }
 
@@ -381,6 +382,7 @@ impl TypeConstraint {
                         | VsfType::c75(_)
                         | VsfType::c76(_)
                         | VsfType::c77(_)
+                        | VsfType::c_wide(_)
                 )
             }
 

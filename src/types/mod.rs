@@ -15,6 +15,8 @@ pub mod network;
 pub mod tensor;
 pub mod packed_view;
 pub mod since;
+#[cfg(feature = "spirix")]
+pub mod spirix_wide;
 pub mod ascii;
 pub mod vsf_type;
 pub mod world_cell;
@@ -38,6 +40,8 @@ pub use network::{NaScheme, Ssid, WaAddress};
 pub use tensor::{BitPackedTensor, LayoutOrder, StridedTensor, Tensor};
 pub use packed_view::{BitPackedView, BitPacker};
 pub use since::{Since, HEADER_SINCE, SINCE_TABLE};
+#[cfg(feature = "spirix")]
+pub use spirix_wide::{ExponentRung, WideCircle, WideExponent, WideMismatch, WideScalar};
 pub use ascii::{Ascii, NotAscii};
 pub use vsf_type::VsfType;
 pub use world_cell::WorldCell;

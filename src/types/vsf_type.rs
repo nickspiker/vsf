@@ -78,6 +78,7 @@ use super::renderable::{Button, Ellipse, Gradient, Grid, Image, Input, Node, Nur
 /// ## Spirix Types
 /// - `s33`-`s77`: Spirix Scalars (25 F×E combinations)
 /// - `c33`-`c77`: Spirix Circles (25 F×E combinations)
+/// - `s_wide`, `c_wide`: Spirix Scalars and Circles past the primitive rungs (fraction markers `8`-`Z`, exponent `4`-`7`), the rung carried by the value
 ///
 /// ## Tensors (Dynamic Dimensionality)
 /// - `t_*`: Contiguous tensors (row-major, any number of dimensions)
@@ -555,6 +556,12 @@ pub enum VsfType {
     #[cfg(feature = "spirix")]
     c77(CircleF7E7),
 
+    // ==================== SPIRIX PAST THE PRIMITIVE RUNGS ==================== `s8E`–`sZE` and `c8E`–`cZE`, E in 4–7: one variant each, the rung carried by the value (types::spirix_wide)
+    #[cfg(feature = "spirix")]
+    s_wide(crate::types::WideScalar),
+    #[cfg(feature = "spirix")]
+    c_wide(crate::types::WideCircle),
+
     // ==================== CONTIGUOUS TENSORS (DYNAMIC DIMS) ==================== Primitive element types
     t_u0(Tensor<bool>),
     t_u3(Tensor<u8>),
@@ -959,6 +966,10 @@ impl core::fmt::Display for VsfType {
             VsfType::c76(v) => v.fmt(f),
             #[cfg(feature = "spirix")]
             VsfType::c77(v) => v.fmt(f),
+            #[cfg(feature = "spirix")]
+            VsfType::s_wide(v) => v.fmt(f),
+            #[cfg(feature = "spirix")]
+            VsfType::c_wide(v) => v.fmt(f),
 
             // Standard numeric types - wrap in ⦉⦊
             VsfType::u0(b) => write!(f, "⦉{}⦊", b),
