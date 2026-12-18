@@ -729,6 +729,13 @@ impl VsfType {
                 flat
             }
 
+            VsfType::gn(value) => {
+                let mut flat = vec![b'g', b'n'];
+                flat.extend_from_slice(&(value.len() - 1).encode_number());
+                flat.extend_from_slice(value);
+                flat
+            }
+
             // Keyed integrity hash (application-specific): a BLAKE3 keyed MAC over the message, same wire shape as a signature but its key is a shared session secret rather than a private key.
             VsfType::gH(value) => {
                 let mut flat = vec![b'g', b'H'];
@@ -837,6 +844,13 @@ impl VsfType {
                 flat
             }
 
+            VsfType::kvn(value) => {
+                let mut flat = vec![b'k', b'v', b'n'];
+                flat.extend_from_slice(&(value.len() - 1).encode_number());
+                flat.extend_from_slice(value);
+                flat
+            }
+
             VsfType::kvs(value) => {
                 let mut flat = vec![b'k', b'v', b's'];
                 flat.extend_from_slice(&(value.len() - 1).encode_number());
@@ -854,6 +868,24 @@ impl VsfType {
             // Signing keys: `kg` + the signature's letter
             VsfType::kge(value) => {
                 let mut flat = vec![b'k', b'g', b'e'];
+                flat.extend_from_slice(&(value.len() - 1).encode_number());
+                flat.extend_from_slice(value);
+                flat
+            }
+            VsfType::kgf(value) => {
+                let mut flat = vec![b'k', b'g', b'f'];
+                flat.extend_from_slice(&(value.len() - 1).encode_number());
+                flat.extend_from_slice(value);
+                flat
+            }
+            VsfType::kgn(value) => {
+                let mut flat = vec![b'k', b'g', b'n'];
+                flat.extend_from_slice(&(value.len() - 1).encode_number());
+                flat.extend_from_slice(value);
+                flat
+            }
+            VsfType::kgs(value) => {
+                let mut flat = vec![b'k', b'g', b's'];
                 flat.extend_from_slice(&(value.len() - 1).encode_number());
                 flat.extend_from_slice(value);
                 flat
@@ -4336,7 +4368,7 @@ impl VsfType {
                 2 + encoded_usize_len(bytes.len()) + bytes.len()
             }
 
-            VsfType::ge(bytes) | VsfType::gp(bytes) | VsfType::gr(bytes) | VsfType::gH(bytes) | VsfType::gm(bytes) | VsfType::gf(bytes) | VsfType::gs(bytes) | VsfType::gd(bytes) => {
+            VsfType::ge(bytes) | VsfType::gp(bytes) | VsfType::gr(bytes) | VsfType::gH(bytes) | VsfType::gm(bytes) | VsfType::gf(bytes) | VsfType::gn(bytes) | VsfType::gs(bytes) | VsfType::gd(bytes) => {
                 // prefix + encoded_length + data
                 2 + encoded_usize_len(bytes.len()) + bytes.len()
             }
@@ -4360,9 +4392,13 @@ impl VsfType {
 
             // Shared secrets, verification and signing keys have a 3-byte prefix (ksx, ksp, kvf, kgr, …)
             VsfType::kvf(bytes)
+            | VsfType::kvn(bytes)
             | VsfType::kvs(bytes)
             | VsfType::kvr(bytes)
             | VsfType::kge(bytes)
+            | VsfType::kgf(bytes)
+            | VsfType::kgn(bytes)
+            | VsfType::kgs(bytes)
             | VsfType::kgr(bytes)
             | VsfType::ksx(bytes)
             | VsfType::ksp(bytes)

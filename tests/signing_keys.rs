@@ -1,4 +1,4 @@
-//! `kvr` (RSA verification key), `kgr` (RSA signing key, the first of the `kg` family) and `kge` (Ed25519 signing seed): each survives a flatten and parse with its bytes and its marker, and the inspector never prints a signing key's bytes.
+//! `kvr` (RSA verification key), `kgr` (RSA signing key, the first of the `kg` family), `kge` (Ed25519 signing seed) and the post-quantum signing keys `kgf`, `kgn` and `kgs`: each survives a flatten and parse with its bytes and its marker, and the inspector never prints a signing key's bytes.
 #![allow(deprecated)]
 
 use vsf::VsfType;
@@ -60,5 +60,38 @@ fn ed25519_signing_seed_never_shown() {
     for shown in [vsf::inspect::format_value_literal(&VsfType::kge(seed.clone())), vsf::inspect::format_value(&VsfType::kge(seed.clone()))] {
         assert!(shown.contains("kge"), "names the type: {shown}");
         assert!(!shown.to_ascii_lowercase().contains("a5a5"), "prints no key bytes: {shown}");
+    }
+}
+
+/// The post-quantum signing keys of the `kg` family: Falcon (`kgf`), FN-DSA on Spirix arithmetic (`kgn`) and SPHINCS+ / SLH-DSA (`kgs`). The bytes are only a pattern; the lengths are the schemes' own at their smallest parameter sets.
+#[test]
+fn post_quantum_signing_keys_round_trip() {
+    let pattern = |n: usize| (0..n).map(|i| (i * 17 + 3) as u8).collect::<Vec<u8>>();
+    let falcon = pattern(1281);
+    match round_trip(VsfType::kgf(falcon.clone()), b"kgf") {
+        VsfType::kgf(b) => assert_eq!(b, falcon),
+        _ => panic!("kgf came back as another type"),
+    }
+    match round_trip(VsfType::kgn(falcon.clone()), b"kgn") {
+        VsfType::kgn(b) => assert_eq!(b, falcon),
+        _ => panic!("kgn came back as another type"),
+    }
+    let sphincs = pattern(64);
+    match round_trip(VsfType::kgs(sphincs.clone()), b"kgs") {
+        VsfType::kgs(b) => assert_eq!(b, sphincs),
+        _ => panic!("kgs came back as another type"),
+    }
+    // The same bytes under `kgf` and `kgn` are keys of different schemes.
+    assert_ne!(VsfType::kgf(falcon.clone()), VsfType::kgn(falcon));
+}
+
+#[cfg(feature = "inspect")]
+#[test]
+fn post_quantum_signing_keys_never_shown() {
+    for (name, key) in [("kgf", VsfType::kgf(vec![0xA5; 1281])), ("kgn", VsfType::kgn(vec![0xA5; 1281])), ("kgs", VsfType::kgs(vec![0xA5; 64]))] {
+        for shown in [vsf::inspect::format_value_literal(&key), vsf::inspect::format_value(&key)] {
+            assert!(shown.contains(name), "names the type: {shown}");
+            assert!(!shown.to_ascii_lowercase().contains("a5a5"), "prints no key bytes: {shown}");
+        }
     }
 }

@@ -543,6 +543,7 @@ pub fn parse_signature(data: &[u8], pointer: &mut usize) -> Result<VsfType, Deco
         b'e' => Ok(VsfType::ge(sig)),
         b'm' => Ok(VsfType::gm(sig)), // multi-scheme egg list
         b'f' => Ok(VsfType::gf(sig)), // Falcon
+        b'n' => Ok(VsfType::gn(sig)), // FN-DSA on Spirix arithmetic
         b's' => Ok(VsfType::gs(sig)), // SPHINCS+ / SLH-DSA
         b'd' => Ok(VsfType::gd(sig)), // Dilithium / ML-DSA
         b'p' => Ok(VsfType::gp(sig)),
@@ -636,6 +637,7 @@ pub fn parse_verify_key(data: &[u8], pointer: &mut usize) -> Result<VsfType, Dec
     *pointer += length;
     match algo {
         b'f' => Ok(VsfType::kvf(key)), // Falcon
+        b'n' => Ok(VsfType::kvn(key)), // FN-DSA on Spirix arithmetic
         b's' => Ok(VsfType::kvs(key)), // SPHINCS+ / SLH-DSA
         b'r' => Ok(VsfType::kvr(key)), // RSA (legacy)
         _ => Err(DecodeError::InvalidDataMsg(format!(
@@ -664,6 +666,9 @@ pub fn parse_signing_key(data: &[u8], pointer: &mut usize) -> Result<VsfType, De
     *pointer += length;
     match algo {
         b'e' => Ok(VsfType::kge(key)), // Ed25519 signing seed
+        b'f' => Ok(VsfType::kgf(key)), // Falcon
+        b'n' => Ok(VsfType::kgn(key)), // FN-DSA on Spirix arithmetic
+        b's' => Ok(VsfType::kgs(key)), // SPHINCS+ / SLH-DSA
         b'r' => Ok(VsfType::kgr(key)), // RSA (legacy)
         _ => Err(DecodeError::InvalidDataMsg(format!(
             "Unknown signing key algorithm: {}",

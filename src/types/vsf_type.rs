@@ -165,6 +165,7 @@ pub enum VsfType {
     gd(Vec<u8>), // Dilithium/ML-DSA
     gs(Vec<u8>), // SPHINCS+ / SLH-DSA signature (one egg; the same bytes as scheme 2 inside a `gm`)
     gf(Vec<u8>), // Falcon signature (one egg; the same bytes as scheme 1 inside a `gm`)
+    gn(Vec<u8>), // FN-DSA on Spirix arithmetic signature (one egg; the same bytes as scheme 3 inside a `gm`). The same verifier as `gf` reads it; the signer computes in Spirix and holds a key of its own, never a `gf` key
     gH(Vec<u8>), // Signed integrity hash (application specific)
     #[deprecated(
         since = "0.1.7",
@@ -189,6 +190,7 @@ pub enum VsfType {
 
     // Signature verification keys — `kv` + the signature's letter, for schemes whose two-letter `k` slot is taken (`kf` is FrodoKEM, `ks` is the shared-secret prefix). `ke`/`kd` keep their two-letter forms.
     kvf(Vec<u8>), // Falcon public key (897B for 512, 1793B for 1024 - size disambiguates); verifies `gf`
+    kvn(Vec<u8>), // FN-DSA on Spirix arithmetic public key (897B for 512, 1793B for 1024 - size disambiguates); verifies `gn`. The sizes are `kvf`'s, so the letter alone tells the two apart
     kvs(Vec<u8>), // SPHINCS+ / SLH-DSA public key (32/48/64B for 128/192/256 - size disambiguates); verifies `gs`
     #[deprecated(
         since = "0.10.3",
@@ -203,6 +205,9 @@ pub enum VsfType {
     )]
     kgr(Vec<u8>), // RSA private key: its primes p ‖ q, each big-endian and half the length (256/512/1024B for RSA-2048/4096/8192), e = 65537; makes `gr`
     kge(Vec<u8>), // Ed25519 signing seed (32B, RFC 8032's private key); makes `ge`. Secret: a keys directory or an encrypted section, never the open wire (owner, 2026-11-10: the developer and project keys, stored as VSF)
+    kgf(Vec<u8>), // Falcon signing key, as the scheme encodes it (1281B for 512, 2305B for 1024 - size disambiguates); makes `gf`. Secret, as `kge` is
+    kgn(Vec<u8>), // FN-DSA on Spirix arithmetic signing key (1281B for 512, 2305B for 1024 - size disambiguates); makes `gn`. Secret. The sizes and the encoding are `kgf`'s, so the letter alone tells the two apart, and one must never be loaded as the other: the same key signing under both arithmetics is what the separate scheme exists to prevent
+    kgs(Vec<u8>), // SPHINCS+ / SLH-DSA signing key (64/96/128B for 128/192/256 - size disambiguates); makes `gs`. Secret
 
     // Key-agreement private keys — `kr` + the algorithm's letter: the private half that agrees a `ks` with the matching public key. Secret: for a keys file or an encrypted section, never the open wire.
     krx(Vec<u8>), // X25519 private key (32B, RFC 7748's scalar before clamping); with a `kx` makes `ksx` (owner, 2026-11-24: an accessory's static key, kept in its flash)
@@ -1192,9 +1197,13 @@ impl VsfType {
             | VsfType::kc(bytes)
             | VsfType::ka(bytes)
             | VsfType::kvf(bytes)
+            | VsfType::kvn(bytes)
             | VsfType::kvs(bytes)
             | VsfType::kvr(bytes)
             | VsfType::kge(bytes)
+            | VsfType::kgf(bytes)
+            | VsfType::kgn(bytes)
+            | VsfType::kgs(bytes)
             | VsfType::krx(bytes)
             | VsfType::ksb(bytes)
             | VsfType::kgr(bytes)
@@ -1202,6 +1211,7 @@ impl VsfType {
             | VsfType::gp(bytes)
             | VsfType::gm(bytes)
             | VsfType::gf(bytes)
+            | VsfType::gn(bytes)
             | VsfType::gs(bytes)
             | VsfType::gd(bytes) => Some(bytes),
             _ => None,

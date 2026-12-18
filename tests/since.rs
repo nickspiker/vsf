@@ -56,10 +56,10 @@ fn samples() -> Vec<(String, VsfType)> {
     let crypto = [
         ("hp", VsfType::hp as fn(Vec<u8>) -> VsfType), ("hb", VsfType::hb), ("hs", VsfType::hs), ("hm", VsfType::hm), ("hg", VsfType::hg), ("hc", VsfType::hc), ("hk", VsfType::hk),
         ("hP", VsfType::hP), ("hR", VsfType::hR), ("hI", VsfType::hI), ("hV", VsfType::hV), ("hi", VsfType::hi), ("ht", VsfType::ht),
-        ("ge", VsfType::ge), ("gm", VsfType::gm), ("gp", VsfType::gp), ("gd", VsfType::gd), ("gs", VsfType::gs), ("gf", VsfType::gf), ("gH", VsfType::gH), ("gr", VsfType::gr),
+        ("ge", VsfType::ge), ("gm", VsfType::gm), ("gp", VsfType::gp), ("gd", VsfType::gd), ("gs", VsfType::gs), ("gf", VsfType::gf), ("gn", VsfType::gn), ("gH", VsfType::gH), ("gr", VsfType::gr),
         ("ke", VsfType::ke), ("kx", VsfType::kx), ("kp", VsfType::kp), ("kk", VsfType::kk), ("kc", VsfType::kc), ("ka", VsfType::ka), ("km", VsfType::km), ("kf", VsfType::kf),
         ("kl", VsfType::kl), ("kn", VsfType::kn), ("kh", VsfType::kh), ("kd", VsfType::kd), ("kb", VsfType::kb),
-        ("kvf", VsfType::kvf), ("kvs", VsfType::kvs), ("kvr", VsfType::kvr), ("kgr", VsfType::kgr), ("kge", VsfType::kge), ("krx", VsfType::krx), ("ksx", VsfType::ksx), ("ksp", VsfType::ksp), ("ksk", VsfType::ksk), ("ksf", VsfType::ksf), ("ksn", VsfType::ksn),
+        ("kvf", VsfType::kvf), ("kvn", VsfType::kvn), ("kvs", VsfType::kvs), ("kvr", VsfType::kvr), ("kgr", VsfType::kgr), ("kge", VsfType::kge), ("kgf", VsfType::kgf), ("kgn", VsfType::kgn), ("kgs", VsfType::kgs), ("krx", VsfType::krx), ("ksx", VsfType::ksx), ("ksp", VsfType::ksp), ("ksk", VsfType::ksk), ("ksf", VsfType::ksf), ("ksn", VsfType::ksn),
         ("ksl", VsfType::ksl), ("ksh", VsfType::ksh), ("ksm", VsfType::ksm), ("ksb", VsfType::ksb),
         ("mh", VsfType::mh), ("mp", VsfType::mp), ("mb", VsfType::mb), ("mc", VsfType::mc),
     ];

@@ -19,23 +19,28 @@ pub const SCHEME_ED25519: u8 = 0;
 pub const SCHEME_FALCON512: u8 = 1;
 /// SPHINCS+ / SLH-DSA-SHA2-128s (hash family). 7856-byte signatures.
 pub const SCHEME_SPHINCS_PLUS: u8 = 2;
+/// FN-DSA-512 with the signer's arithmetic in Spirix (lattice family). 666-byte signatures, 897-byte keys: Falcon-512's sizes, and the same verifier reads both.
+/// A scheme of its own because the two signers round differently: given one key, message and nonce they can produce two different signatures, and such a pair gives away a short vector of the secret lattice. So a key of this scheme is never a Falcon-512 key, and its signing nonce is never drawn as Falcon-512's is.
+pub const SCHEME_FN_DSA_512_SPIRIX: u8 = 3;
 
-/// The single-egg `VsfType` letter for a scheme tag — `ge`, `gf`, `gs` — so a tool that meets an egg inside a `gm` basket names it the same way it would name that signature standing alone in a section. `None` for a tag this build does not know.
+/// The single-egg `VsfType` letter for a scheme tag — `ge`, `gf`, `gs`, `gn` — so a tool that meets an egg inside a `gm` basket names it the same way it would name that signature standing alone in a section. `None` for a tag this build does not know.
 pub fn algo_letter(scheme: u8) -> Option<u8> {
     match scheme {
         SCHEME_ED25519 => Some(b'e'),
         SCHEME_FALCON512 => Some(b'f'),
         SCHEME_SPHINCS_PLUS => Some(b's'),
+        SCHEME_FN_DSA_512_SPIRIX => Some(b'n'),
         _ => None,
     }
 }
 
-/// The verification-key `VsfType` for a scheme's public key: `ke` / `kvf` / `kvs`. `None` for a tag this build does not know.
+/// The verification-key `VsfType` for a scheme's public key: `ke` / `kvf` / `kvs` / `kvn`. `None` for a tag this build does not know.
 pub fn key_type(scheme: u8, pubkey: Vec<u8>) -> Option<crate::VsfType> {
     Some(match scheme {
         SCHEME_ED25519 => crate::VsfType::ke(pubkey),
         SCHEME_FALCON512 => crate::VsfType::kvf(pubkey),
         SCHEME_SPHINCS_PLUS => crate::VsfType::kvs(pubkey),
+        SCHEME_FN_DSA_512_SPIRIX => crate::VsfType::kvn(pubkey),
         _ => return None,
     })
 }
@@ -46,6 +51,7 @@ pub fn scheme_of_key(v: &crate::VsfType) -> Option<u8> {
         crate::VsfType::ke(_) => Some(SCHEME_ED25519),
         crate::VsfType::kvf(_) => Some(SCHEME_FALCON512),
         crate::VsfType::kvs(_) => Some(SCHEME_SPHINCS_PLUS),
+        crate::VsfType::kvn(_) => Some(SCHEME_FN_DSA_512_SPIRIX),
         _ => None,
     }
 }
@@ -56,27 +62,30 @@ pub fn scheme_of_letter(letter: u8) -> Option<u8> {
         b'e' => Some(SCHEME_ED25519),
         b'f' => Some(SCHEME_FALCON512),
         b's' => Some(SCHEME_SPHINCS_PLUS),
+        b'n' => Some(SCHEME_FN_DSA_512_SPIRIX),
         _ => None,
     }
 }
 
 impl Egg {
-    /// This egg as the single-signature `VsfType` it would be on its own: `ge` / `gf` / `gs`. `None` for an unknown scheme.
+    /// This egg as the single-signature `VsfType` it would be on its own: `ge` / `gf` / `gs` / `gn`. `None` for an unknown scheme.
     pub fn to_vsf_type(&self) -> Option<crate::VsfType> {
         Some(match self.scheme {
             SCHEME_ED25519 => crate::VsfType::ge(self.sig.clone()),
             SCHEME_FALCON512 => crate::VsfType::gf(self.sig.clone()),
             SCHEME_SPHINCS_PLUS => crate::VsfType::gs(self.sig.clone()),
+            SCHEME_FN_DSA_512_SPIRIX => crate::VsfType::gn(self.sig.clone()),
             _ => return None,
         })
     }
 
-    /// An egg from a single-signature `VsfType` (`ge` / `gf` / `gs`). `None` for any other type.
+    /// An egg from a single-signature `VsfType` (`ge` / `gf` / `gs` / `gn`). `None` for any other type.
     pub fn from_vsf_type(v: &crate::VsfType) -> Option<Egg> {
         Some(match v {
             crate::VsfType::ge(b) => Egg { scheme: SCHEME_ED25519, sig: b.clone() },
             crate::VsfType::gf(b) => Egg { scheme: SCHEME_FALCON512, sig: b.clone() },
             crate::VsfType::gs(b) => Egg { scheme: SCHEME_SPHINCS_PLUS, sig: b.clone() },
+            crate::VsfType::gn(b) => Egg { scheme: SCHEME_FN_DSA_512_SPIRIX, sig: b.clone() },
             _ => return None,
         })
     }
@@ -168,6 +177,7 @@ mod single_egg_types {
             Egg { scheme: SCHEME_ED25519, sig: vec![1u8; 64] },
             Egg { scheme: SCHEME_FALCON512, sig: vec![2u8; 666] },
             Egg { scheme: SCHEME_SPHINCS_PLUS, sig: vec![3u8; 7856] },
+            Egg { scheme: SCHEME_FN_DSA_512_SPIRIX, sig: vec![4u8; 666] },
         ];
         for e in &eggs {
             let t = e.to_vsf_type().expect("known scheme");
@@ -182,7 +192,7 @@ mod single_egg_types {
         assert!(Egg { scheme: 9, sig: vec![] }.to_vsf_type().is_none(), "an unknown scheme has no letter");
 
         // Each scheme's verification key has its own type, round-trips by its letters, and maps back to the scheme.
-        for (scheme, n) in [(SCHEME_ED25519, 32usize), (SCHEME_FALCON512, 897), (SCHEME_SPHINCS_PLUS, 32)] {
+        for (scheme, n) in [(SCHEME_ED25519, 32usize), (SCHEME_FALCON512, 897), (SCHEME_SPHINCS_PLUS, 32), (SCHEME_FN_DSA_512_SPIRIX, 897)] {
             let k = key_type(scheme, vec![7u8; n]).expect("known scheme");
             assert_eq!(scheme_of_key(&k), Some(scheme));
             let bytes = k.flatten();
@@ -193,6 +203,10 @@ mod single_egg_types {
         }
         assert!(key_type(9, vec![]).is_none());
         assert_eq!(scheme_of_key(&crate::VsfType::kf(vec![0; 9616])), None, "kf is FrodoKEM, not Falcon");
+        // FN-DSA on Spirix has Falcon-512's sizes exactly, so only the letter keeps the two schemes apart: the same bytes under `gf` and `gn`, or `kvf` and `kvn`, are different schemes.
+        assert_ne!(Egg::from_vsf_type(&crate::VsfType::gf(vec![5u8; 666])), Egg::from_vsf_type(&crate::VsfType::gn(vec![5u8; 666])));
+        assert_ne!(scheme_of_key(&crate::VsfType::kvf(vec![5u8; 897])), scheme_of_key(&crate::VsfType::kvn(vec![5u8; 897])));
+        assert_eq!(scheme_of_key(&crate::VsfType::kn(vec![0; 699])), None, "kn is NTRU, not FN-DSA");
         assert!(Egg::from_vsf_type(&crate::VsfType::gm(eggs_to_bytes(&eggs))).is_none(), "a basket is not one egg");
     }
 }

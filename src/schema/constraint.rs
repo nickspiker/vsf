@@ -265,7 +265,7 @@ impl TypeConstraint {
             TypeConstraint::X25519PrivateKey => matches!(value, VsfType::krx(b) if b.len() == 32),
             TypeConstraint::DerivedSecret => matches!(value, VsfType::ksb(b) if b.len() == 32),
 
-            TypeConstraint::AnySignature => matches!(value, VsfType::ge(_) | VsfType::gp(_) | VsfType::gm(_) | VsfType::gf(_) | VsfType::gs(_) | VsfType::gd(_)),
+            TypeConstraint::AnySignature => matches!(value, VsfType::ge(_) | VsfType::gp(_) | VsfType::gm(_) | VsfType::gf(_) | VsfType::gn(_) | VsfType::gs(_) | VsfType::gd(_)),
 
             TypeConstraint::Ed25519Sig => matches!(value, VsfType::ge(_)),
             TypeConstraint::EcdsaP256Sig => matches!(value, VsfType::gp(_)),

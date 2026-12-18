@@ -423,11 +423,11 @@ impl VsfHeader {
                                 hash = Some(value.clone());
                             }
                             // Signature types
-                            VsfType::ge(_) | VsfType::gp(_) | VsfType::gr(_) | VsfType::gm(_) | VsfType::gf(_) | VsfType::gs(_) | VsfType::gd(_) => {
+                            VsfType::ge(_) | VsfType::gp(_) | VsfType::gr(_) | VsfType::gm(_) | VsfType::gf(_) | VsfType::gn(_) | VsfType::gs(_) | VsfType::gd(_) => {
                                 field_signature = Some(value.clone());
                             }
                             // Key types
-                            VsfType::ke(_) | VsfType::kx(_) | VsfType::kc(_) | VsfType::ka(_) | VsfType::kvf(_) | VsfType::kvs(_) | VsfType::kvr(_) => {
+                            VsfType::ke(_) | VsfType::kx(_) | VsfType::kc(_) | VsfType::ka(_) | VsfType::kvf(_) | VsfType::kvn(_) | VsfType::kvs(_) | VsfType::kvr(_) => {
                                 key = Some(value.clone());
                             }
                             // Offset - indicates this field points to a section body

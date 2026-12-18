@@ -10,7 +10,7 @@ Every value carries its type. Every file carries its hash. Every number is as wi
 
 **Readable by people and by AI.** Every value carries its type and size, and every section its name, so a file can be printed exactly as it is stored, with no schema and without the program that wrote it. `vsfinfo` shows each value in VSF's own notation, type and size first (`z3⦉9⦊ version`, `l5⦉96002205⦊ File length`), each section by name, offset and size, and whether the hashes verify. A person can read that, and so can a language model, which can then explain or check a file it has never seen. The printout is for reading; files are written by code.
 
-**Crate:** `vsf` 0.11.3, format v11, reads v9. **Docs and examples:** https://holdmyoscilloscope.com/vsf/
+**Crate:** `vsf` 0.11.4, format v11, reads v9. **Docs and examples:** https://holdmyoscilloscope.com/vsf/
 
 **In this repository:** [`colour.md`](colour.md), the VSF RGB colourspace · [`idt/`](idt/README.md), Input Device Transforms: the four classes, tiers, and the image field set · [`units.md`](units.md), the base-unit system · [`MEDIA-TYPE.md`](MEDIA-TYPE.md), the media type registrations.
 
@@ -83,8 +83,8 @@ d   o   l   x   a   e   w   v    single-letter types
 | Prefix | Family | Members |
 |---|---|---|
 | `h` | Hash | `hp` provenance (BLAKE3 of source bytes) `hb` file hash `hs` `hm` `hg` `hc` `hk`, `hi` an idea (a kind, a meaning) `ht` a thing (the same across its versions), plus Photon's `hP` `hR` `hI` `hV`; the 32-byte ones have Rust types `Hp` `Hb` `Hi` `Ht` `HP` `HI` `HV` |
-| `g` | Signature | `ge` Ed25519 `gp` `gd` `gs` `gf` `gr` `gm` `gH` |
-| `k` | Key | `ke` Ed25519 `kx` X25519 `kp` `kc` `ka` and more; private halves `kge` (signing, `kg` + the signature it makes) and `krx` (X25519, `kr` + the algorithm it agrees with) |
+| `g` | Signature | `ge` Ed25519 `gp` `gd` `gs` `gf` `gn` `gr` `gm` `gH` |
+| `k` | Key | `ke` Ed25519 `kx` X25519 `kp` `kc` `ka` and more; private halves `kge` `kgf` `kgn` `kgs` (signing, `kg` + the signature it makes) and `krx` (X25519, `kr` + the algorithm it agrees with) |
 | `ks` | Shared secret | `ksx` `ksp` `ksk` `ksf` `ksn` `ksl` `ksh` `ksm`, `ksb` BLAKE3-derived |
 | `m` | MAC | `mh` HMAC-SHA256 `mp` Poly1305 `mb` BLAKE3-keyed `mc` CMAC |
 | `n` | Network | `na` address `nh` host `ni` IPv4 `nj` IPv6 `nc` CIDR `nm` MAC address `np` port `ns` socket `nu` URL `nn` DNS name `nw` WiFi network name (an SSID's 0 to 32 octets) |

@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.4] - 2026-12-17
+
+Format v11 still. One addition, bytes that 0.11.3 and earlier cannot read: such a reader refuses a value under any new marker ("Unknown signature algorithm: n", "Unknown verification key algorithm: n", "Unknown signing key algorithm: f"), cleanly and never as a misread.
+
+### FN-DSA on Spirix arithmetic, a signature scheme of its own (the owner, 2026-12-17)
+
+- **`VsfType::gn`** is its signature and **`VsfType::kvn`** its verification key; **`eggs::SCHEME_FN_DSA_512_SPIRIX`** (tag 3) is its place in a `gm` basket, with letter `n` in `algo_letter`, `key_type`, `scheme_of_key`, `scheme_of_letter` and `Egg::to_vsf_type` / `from_vsf_type`. The inspector names it "FN-DSA-512 on Spirix".
+- **Why it is not `gf`.** The verifier is Falcon's and so are the sizes (666-byte signature, 897-byte key at degree 512), but the signer computes in Spirix where Falcon's computes in IEEE binary64. Given the same key, message and nonce the two round differently about once in several thousand signatures, and two different signatures over one nonce give away a short vector of the secret lattice. A scheme of its own keeps the keys apart: a `kvn` key is never a `kvf` key.
+- **Size cannot tell them apart,** so the letter alone does. `kn` stays NTRU; the verification key is under `kv`, as Falcon's is `kvf` because `kf` is FrodoKEM.
+- **Signing keys `kgf`, `kgn` and `kgs`** (the owner, 2026-12-17: "carve out the secrets in case we ever need to serialize them"): the Falcon, FN-DSA on Spirix and SPHINCS+ / SLH-DSA private keys, beside `kge` in the `kg` family, each as its scheme encodes it. Secrets, for a keys directory or an encrypted section and never the open wire; the inspector prints none of their bytes. `kgf` and `kgn` share sizes and encoding, so the letter alone tells them apart, and a reader must never load one as the other.
+- **Breaking for a patch release:** `VsfType` is not `#[non_exhaustive]`, so an exhaustive `match` on it needs the five new arms.
+- `types::since` lists all five at 11; `tests/since.rs` pins a sample of each in `tests/fixtures/since.txt`.
+
+### Spirix 0.3
+
+- The optional `spirix` dependency moves from 0.2 to 0.3. Spirix 0.3.0 adds the constant-time types `CtScalar` and `CtCircle` and changes nothing VSF uses; no VSF code changed for it. (With the sibling checkout at 0.3.0, the `spirix` feature did not resolve against a 0.2 requirement.)
+
 ## [0.11.3] - 2026-12-15
 
 Format v11 still. Every byte a vsf writer has ever produced reads as it did. One addition below is bytes that 0.11.2 and earlier cannot read: such a reader verifies the file, reads its other sections and refuses the section that holds a wide Spirix value ("Unsupported Spirix Scalar type"), cleanly and never as a misread. No version bump for it, on the owner's ruling (2026-12-15: "No version bump, I have a couple things coming in this go and nobody's using it yet so no reason").

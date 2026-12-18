@@ -352,7 +352,7 @@ fn col_hash() -> (u8, u8, u8) {
 } // hp, hb, hs, hm, hg, hc, hk
 fn col_sig() -> (u8, u8, u8) {
     THEME.crypto
-} // ge, gp, gd, gs, gf, gr
+} // ge, gp, gd, gs, gf, gn, gr
 fn col_key() -> (u8, u8, u8) {
     THEME.crypto
 } // ke, kx, kp, kk, kc, ka, km...
@@ -647,7 +647,7 @@ fn format_crypto_literal(type_name: &str, data: &[u8]) -> String {
 fn crypto_type_colour(type_name: &str) -> (u8, u8, u8) {
     match type_name.chars().next() {
         Some('h') => col_hash(), // Hashes: hp, hb, hs, hm, hg, hc, hk
-        Some('g') => col_sig(),  // Signatures: ge, gp, gd, gs, gf, gr
+        Some('g') => col_sig(),  // Signatures: ge, gp, gd, gs, gf, gn, gr
         Some('k') => col_key(),  // Keys: ke, kx, kp, kk, kc, ka, km, kf, kl, kn, kh, kd, kb, ks
         Some('m') => col_hash(), // MACs: mh, mp, mb, mc (same colour as hashes)
         Some('v') => col_wrap(), // Wrapped: ve, vz, vr, etc.
@@ -1565,9 +1565,13 @@ pub fn format_value_literal(vsf: &VsfType) -> String {
         VsfType::kh(k) => format_crypto_hex("kh", k), // HQC
         VsfType::kd(k) => format_crypto_hex("kd", k), // Dilithium/ML-DSA
         VsfType::kvf(k) => format_crypto_hex("kvf", k), // Falcon verification key
+        VsfType::kvn(k) => format_crypto_hex("kvn", k), // FN-DSA on Spirix verification key
         VsfType::kvs(k) => format_crypto_hex("kvs", k), // SPHINCS+ verification key
         VsfType::kvr(k) => format_crypto_hex("kvr", k), // RSA verification key (legacy)
         VsfType::kge(k) => format_secret("kge", k), // Ed25519 signing seed: never shown
+        VsfType::kgf(k) => format_secret("kgf", k), // Falcon signing key: never shown
+        VsfType::kgn(k) => format_secret("kgn", k), // FN-DSA on Spirix signing key: never shown
+        VsfType::kgs(k) => format_secret("kgs", k), // SPHINCS+ signing key: never shown
         VsfType::kgr(k) => format_secret("kgr", k), // RSA signing key: never shown
         VsfType::krx(k) => format_secret("krx", k), // X25519 private key: never shown
         VsfType::ksb(k) => format_secret("ksb", k), // BLAKE3-derived shared secret: never shown
@@ -1588,6 +1592,7 @@ pub fn format_value_literal(vsf: &VsfType) -> String {
         VsfType::gd(s) => format_crypto_hex("gd", s), // Dilithium/ML-DSA
         VsfType::gs(s) => format_crypto_hex("gs", s), // Sphincs+
         VsfType::gf(s) => format_crypto_hex("gf", s), // Falcon
+        VsfType::gn(s) => format_crypto_hex("gn", s), // FN-DSA on Spirix
         VsfType::gm(s) => format_crypto_hex("gm", s), // multi-scheme egg list
         #[allow(deprecated)]
         VsfType::gr(s) => format_crypto_hex("gr", s), // RSA (deprecated)
@@ -2297,6 +2302,9 @@ pub fn format_value(vsf: &VsfType) -> String {
         VsfType::gr(sig) => format_crypto_literal("gr", sig),
         VsfType::kvr(key) => format_crypto_literal("kvr", key),
         VsfType::kge(key) => format_secret("kge", key),
+        VsfType::kgf(key) => format_secret("kgf", key),
+        VsfType::kgn(key) => format_secret("kgn", key),
+        VsfType::kgs(key) => format_secret("kgs", key),
         VsfType::kgr(key) => format_secret("kgr", key),
         VsfType::krx(key) => format_secret("krx", key),
         VsfType::ksb(key) => format_secret("ksb", key),
@@ -2526,6 +2534,9 @@ pub fn format_value_short(vsf: &VsfType) -> String {
         VsfType::gr(sig) => format_crypto_hex("gr", sig),
         VsfType::kvr(key) => format_crypto_hex("kvr", key),
         VsfType::kge(key) => format_secret("kge", key),
+        VsfType::kgf(key) => format_secret("kgf", key),
+        VsfType::kgn(key) => format_secret("kgn", key),
+        VsfType::kgs(key) => format_secret("kgs", key),
         VsfType::kgr(key) => format_secret("kgr", key),
         VsfType::krx(key) => format_secret("krx", key),
         VsfType::ksb(key) => format_secret("ksb", key),
@@ -3648,6 +3659,7 @@ pub fn egg_scheme_name(scheme: u8) -> &'static str {
     match scheme {
         crate::eggs::SCHEME_ED25519 => "Ed25519",
         crate::eggs::SCHEME_FALCON512 => "Falcon-512",
+        crate::eggs::SCHEME_FN_DSA_512_SPIRIX => "FN-DSA-512 on Spirix",
         crate::eggs::SCHEME_SPHINCS_PLUS => "SPHINCS+",
         _ => "unknown scheme",
     }

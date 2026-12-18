@@ -471,7 +471,7 @@ fn zero_all_signatures_legacy(vsf_bytes: &mut [u8]) -> Result<(), String> {
                 }
             };
             let len = match sig_type {
-                VsfType::ge(s) | VsfType::gp(s) | VsfType::gr(s) | VsfType::gm(s) | VsfType::gf(s) | VsfType::gs(s) | VsfType::gd(s) => s.len(),
+                VsfType::ge(s) | VsfType::gp(s) | VsfType::gr(s) | VsfType::gm(s) | VsfType::gf(s) | VsfType::gn(s) | VsfType::gs(s) | VsfType::gd(s) => s.len(),
                 _ => continue,
             };
             // The value bytes end where the parse ended.
@@ -490,7 +490,7 @@ fn header_signature_spans(vsf_bytes: &[u8], spans: &mut Vec<(usize, usize)>) -> 
     // A parsed signature's value bytes end where the parse ended.
     let mut zero_if_signature = |value: &VsfType, end: usize| {
         let len = match value {
-            VsfType::ge(s) | VsfType::gp(s) | VsfType::gr(s) | VsfType::gm(s) | VsfType::gf(s) | VsfType::gs(s) | VsfType::gd(s) => s.len(),
+            VsfType::ge(s) | VsfType::gp(s) | VsfType::gr(s) | VsfType::gm(s) | VsfType::gf(s) | VsfType::gn(s) | VsfType::gs(s) | VsfType::gd(s) => s.len(),
             _ => return,
         };
         spans.push((end - len, len));
