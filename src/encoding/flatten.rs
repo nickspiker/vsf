@@ -12,7 +12,7 @@ use crate::types::{EtType, VsfType};
 /// * `hash_type` - The hash subtype: `b'b'` (BLAKE3), `b's'` (SHA2), or `b'p'` (provenance) * `len` - The length of the hash in bytes (e.g., 32 for BLAKE3)
 ///
 /// # Returns
-/// A Vec<u8> containing: [b'h', hash_type, encoded_length, zeros...]
+/// A `Vec<u8>` containing: [b'h', hash_type, encoded_length, zeros...]
 pub fn hash_placeholder(hash_type: u8, len: usize) -> Vec<u8> {
     let mut bytes = vec![b'h', hash_type];
     bytes.extend_from_slice(&(len - 1).encode_number());
@@ -23,7 +23,7 @@ pub fn hash_placeholder(hash_type: u8, len: usize) -> Vec<u8> {
 impl VsfType {
     /// Flatten this VsfType into its binary representation.
     ///
-    /// Returns a Vec<u8> containing the encoded bytes ready to write to a file.
+    /// Returns a `Vec<u8>` containing the encoded bytes ready to write to a file.
     ///
     /// # Panics
     /// This is the infallible façade over [`VsfType::try_flatten`] and is kept for the many internal callers that build fixed, feature-safe types (integers, hashes, lengths). The only variant that can fail is `x` (Unicode text) when neither the `text` nor `text-encode` feature is enabled, because Huffman compression is unavailable. Historically that case panicked; it now surfaces thru `try_flatten` as an `Err` and, on this infallible path, encodes an empty `x` field as a non-crashing fallback (a `debug_assert!` fires in debug builds to flag the misuse). Callers that may hold Unicode text without the text feature should call `try_flatten` and handle the error.

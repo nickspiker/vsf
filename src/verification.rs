@@ -12,9 +12,11 @@
 //!
 //! # Example
 //! ```ignore
-//! use vsf::builders::RawImageBuilder; use vsf::verification::sign_section;
+//! use vsf::builders::RawImageBuilder;
+//! use vsf::verification::sign_section;
 //!
-//! // Build the VSF let bytes = raw.build()?;
+//! // Build the VSF
+//! let bytes = raw.build()?;
 //!
 //! // Add verification as needed
 //! ```
@@ -988,9 +990,11 @@ fn write_header_field_signatures_from_list(
 ///
 /// # Example
 /// ```ignore
-/// use ed25519_dalek::SigningKey; use rand::rngs::OsRng;
+/// use ed25519_dalek::SigningKey;
+/// use rand::rngs::OsRng;
 ///
-/// let signing_key = SigningKey::generate(&mut OsRng); let bytes = sign_section(bytes, "raw", signing_key.as_bytes())?;
+/// let signing_key = SigningKey::generate(&mut OsRng);
+/// let bytes = sign_section(bytes, "raw", signing_key.as_bytes())?;
 /// ```
 /// Sign a VSF file and add the signature to the header.
 ///
@@ -1003,9 +1007,13 @@ fn write_header_field_signatures_from_list(
 /// 2. **Signature**: Signs the hash of the entire file WITH provenance filled in but signature still zeroed. This binds the signer to both the content AND its provenance.
 ///
 /// ```text
-/// Creation: file[hp=0, sig=0] → BLAKE3 → hp file[hp=✓, sig=0] → BLAKE3 → sign() → sig
+/// Creation:
+///   file[hp=0, sig=0] → BLAKE3 → hp
+///   file[hp=✓, sig=0] → BLAKE3 → sign() → sig
 ///
-/// Update (re-signing): file[hp=✓, sig=0] → BLAKE3 → sign() → new_sig (hp stays the same - it's the original content identity)
+/// Update (re-signing):
+///   file[hp=✓, sig=0] → BLAKE3 → sign() → new_sig
+///   (hp stays the same - it's the original content identity)
 /// ```
 ///
 /// # Signature vs Rolling Hash
@@ -1266,7 +1274,7 @@ pub fn verify_file_hash(vsf_bytes: &[u8]) -> Result<(), String> {
 
 /// Read a VSF document with verification that CANNOT be skipped.
 ///
-/// This is the composed entry point every trusting reader should use instead of calling [`VsfHeader::decode`] and then hoping the caller remembers to verify. It decodes the header, checks provenance self-consistency ([`is_original`]), and then insists on at least one *semantic* guarantee:
+/// This is the composed entry point every trusting reader should use instead of calling [`VsfHeader::decode`](crate::file_format::VsfHeader::decode) and then hoping the caller remembers to verify. It decodes the header, checks provenance self-consistency ([`is_original`]), and then insists on at least one *semantic* guarantee:
 ///
 /// - If the header carries a signature (both `ke` pubkey and `ge` signature present) the Ed25519 signature is verified, and — when `expected_signer` is supplied — the signer pubkey must match. With the `crypto` feature off a signed document cannot be verified, so it is rejected rather than silently trusted.
 /// - Otherwise, if `expected_signer` was supplied the unsigned document is rejected — stripping `ke`/`ge` must not demote a signer-pinned read to integrity-only.

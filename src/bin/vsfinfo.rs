@@ -312,9 +312,9 @@ fn show_info(data: &[u8], _detailed: bool, _key_path: Option<&Path>) -> Result<(
 /// Verify every integrity/authenticity anchor the header carries and print a per-anchor PASS/FAIL/absent line.
 ///
 /// This is the acceptance gate: parsing a document is not the same as trusting it. We report three anchors independently:
-/// - provenance (hp): content matches its claimed immutable identity ([`is_original`]).
-/// - integrity (hb): the rolling hash covers the whole file ([`verify_file_hash`]); absent when the file is signed instead.
-/// - signature (ge): the header-level Ed25519 signature ([`verify_file_signature`]); absent when the file is unsigned, and reported as needing the crypto feature when present but this build lacks it.
+/// - provenance (hp): content matches its claimed immutable identity ([`is_original`](vsf::verification::is_original)).
+/// - integrity (hb): the rolling hash covers the whole file ([`verify_file_hash`](vsf::verification::verify_file_hash)); absent when the file is signed instead.
+/// - signature (ge): the header-level Ed25519 signature ([`verify_file_signature`](vsf::verification::verify_file_signature)); absent when the file is unsigned, and reported as needing the crypto feature when present but this build lacks it.
 ///
 /// The final line mirrors [`vsf::verification::read_verified`]'s doctrine: hp alone verifies an unsigned document (hp and hb are equally self-attesting BLAKE3 anchors); a signature, when present, must check out; any anchor mismatch is TAMPERED.
 fn print_verification_summary(data: &[u8]) {

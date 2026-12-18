@@ -73,7 +73,7 @@ use super::renderable::{Button, Ellipse, Gradient, Grid, Image, Input, Node, Nur
 /// - `u0`, `u`, `u3`-`u7`: Unsigned integers (bool, auto, u8, u16, u32, u64, u128)
 /// - `i`, `i3`-`i7`: Signed integers (auto, i8, i16, i32, i64, i128)
 /// - `f4`, `f5`, `f6`, `f7`: IEEE 754 floats (binary16 as `F16`, f32, f64, binary128 as `F128`)
-/// - `j5`, `j6`: IEEE 754 complex (Complex<f32>, Complex<f64>)
+/// - `j5`, `j6`: IEEE 754 complex (`Complex<f32>`, `Complex<f64>`)
 ///
 /// ## Spirix Types
 /// - `s33`-`s77`: Spirix Scalars (25 F×E combinations)
@@ -97,7 +97,8 @@ use super::renderable::{Button, Ellipse, Gradient, Grid, Image, Input, Node, Nur
 ///
 /// Example usage in named fields:
 /// ```text
-/// (d"name":a"nick")      // Field name uses 'd', ASCII value uses 'a' (d"greeting":x"Hello 世界")  // Field name uses 'd', Unicode value uses 'x'
+/// (d"name":a"nick")      // Field name uses 'd', ASCII value uses 'a'
+/// (d"greeting":x"Hello 世界")  // Field name uses 'd', Unicode value uses 'x'
 /// ```
 ///
 /// ## Other Metadata
@@ -311,13 +312,22 @@ pub enum VsfType {
     ///
     /// Example usage:
     /// ```ignore
-    /// // Binary blob (raw bytes, no encoding) - displays as vb#⦉bits⦊ let file_bytes = std::fs::read("image.png")?; let binary = VsfType::v(b'b', file_bytes); let raw_bytes: &[u8] = binary.as_bytes(); // Convenience helper
+    /// // Binary blob (raw bytes, no encoding) - displays as vb#⦉bits⦊
+    /// let file_bytes = std::fs::read("image.png")?;
+    /// let binary = VsfType::v(b'b', file_bytes);
+    /// let raw_bytes: &[u8] = binary.as_bytes(); // Convenience helper
     ///
-    /// // Compress VSF data with zstd - displays as vz#⦉bits⦊ let original = VsfType::t_u3(tensor); let compressed = compress_zstd(&original.flatten()); let wrapped = VsfType::v(b'z', compressed);
+    /// // Compress VSF data with zstd - displays as vz#⦉bits⦊
+    /// let original = VsfType::t_u3(tensor);
+    /// let compressed = compress_zstd(&original.flatten());
+    /// let wrapped = VsfType::v(b'z', compressed);
     ///
-    /// // Can nest wrappers (compress then error-correct) let inner = VsfType::v(b'z', compressed_bytes); let outer = VsfType::v(b'r', reed_solomon_encode(&inner.flatten()));
+    /// // Can nest wrappers (compress then error-correct)
+    /// let inner = VsfType::v(b'z', compressed_bytes);
+    /// let outer = VsfType::v(b'r', reed_solomon_encode(&inner.flatten()));
     ///
-    /// // KEM ciphertext (FrodoKEM-976 encapsulation output) let ciphertext = VsfType::v(b'f', frodo_ciphertext_bytes);
+    /// // KEM ciphertext (FrodoKEM-976 encapsulation output)
+    /// let ciphertext = VsfType::v(b'f', frodo_ciphertext_bytes);
     /// ```
     ///
     /// **For file storage:** Use `v(b'b', ...)` (standard binary blob). **For app-specific:** Use uppercase encodings only for internal formats.
@@ -379,10 +389,13 @@ pub enum VsfType {
     /// - Total: 2 + 2 + size(N) + size(3) + (N×3×4) + 4 bytes
     ///
     /// # Examples
-    /// ```ignore
-    /// // Purple using 6×7×6 packing: ri{0x83} // RGB = (130, 0, 255) → (3, 0, 5) → ((3*7)+0)*6+5 = 131 = 0x83
+    /// ```text
+    /// // Purple using 6×7×6 packing: ri{0x83}
+    /// // RGB = (130, 0, 255) → (3, 0, 5) → ((3*7)+0)*6+5 = 131 = 0x83
     ///
-    /// // Standard RGB red: ru{255, 0, 0} // RGBA semi-transparent blue: ra{0, 0, 255, 128} // 16-channel spectral: rG3[16 bytes]
+    /// // Standard RGB red: ru{255, 0, 0}
+    /// // RGBA semi-transparent blue: ra{0, 0, 255, 128}
+    /// // 16-channel spectral: rG3[16 bytes]
     /// ```
     // General format colour
     r(u8, u8, Vec<u8>), // r(channels_base36, depth_exp, data)

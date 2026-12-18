@@ -41,7 +41,7 @@ struct Cli {
     output: PathBuf,
 }
 
-/// Threshold (per axis) above which we switch from uncompressed Tensor<u8> to AV1. Matches photon's `AVATAR_SIZE` — photon avatars are exactly 256×256 AV1; vsfimg uses the same boundary so the format-selection rule is consistent across tools.
+/// Threshold (per axis) above which we switch from uncompressed `Tensor<u8>` to AV1. Matches photon's `AVATAR_SIZE` — photon avatars are exactly 256×256 AV1; vsfimg uses the same boundary so the format-selection rule is consistent across tools.
 const UNCOMPRESSED_MAX_DIM: u32 = 256;
 
 fn main() {

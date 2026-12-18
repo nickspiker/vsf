@@ -2,7 +2,7 @@
 //!
 //! ## Design: Multi-Valued Fields with Named Encoding
 //!
-//! **Building phase (Vec<FieldValue> with multi-valued support):**
+//! **Building phase (`Vec<FieldValue>` with multi-valued support):**
 //! ```text
 //! let section = schema.build()
 //!     .set("iso", 800u32)?                 // Single value: FieldValue { name: "iso", values: [u5(800)] }
@@ -13,14 +13,15 @@
 //!
 //! **Wire format (Named fields with d-type keys):**
 //! ```text
-//! [d"camera" (d"iso":u5{800}) (d"size":u3{3},u3{4},u3{5}) (d"cloudy")] └─name   └─single value   └─multiple values         └─empty vector
+//! [d"camera" (d"iso":u5{800}) (d"size":u3{3},u3{4},u3{5}) (d"cloudy")]
+//!    └─name   └─single value   └─multiple values         └─empty vector
 //! ```
 //! Each field is encoded as:
 //! - `(d"field_name":val1,val2,val3)` for multi-valued fields
 //! - `(d"field_name":value)` for single value
 //! - `(d"field_name")` for empty vector (no colon!)
 //!
-//! **Why FieldValue with Vec<VsfType>?**
+//! **Why FieldValue with `Vec<VsfType>`?**
 //! - Multi-valued fields: Support multiple values per field like `(d"size":u3{3},u3{4},u3{5})`
 //! - Empty vectors: Fields can be present but empty like `(d"cloudy")`
 //! - Type flexibility: Each value can be different VsfType (validated against constraint)
@@ -35,16 +36,24 @@
 //!
 //! **Concrete example with multi-valued fields:**
 //! ```text
-//! Schema defines:      ["iso", "size", "cloudy"]       (Vec<FieldSchema>) Builder stores:      [FieldValue { name: "iso", values: [u5(800)] }, FieldValue { name: "size", values: [u3(3), u3(4), u3(5)] }, FieldValue { name: "cloudy", values: [] }] Wire bytes:          [d"camera" (d"iso":u5{800}) (d"size":u3{3},u3{4},u3{5}) (d"cloudy")]
+//! Schema defines:      ["iso", "size", "cloudy"]       (Vec<FieldSchema>)
+//! Builder stores:      [FieldValue { name: "iso", values: [u5(800)] },
+//!                       FieldValue { name: "size", values: [u3(3), u3(4), u3(5)] },
+//!                       FieldValue { name: "cloudy", values: [] }]
+//! Wire bytes:          [d"camera" (d"iso":u5{800}) (d"size":u3{3},u3{4},u3{5}) (d"cloudy")]
 //! ```
 //!
 //! ## Parse → Modify → Encode Workflow
-//! ```rust
-//! // Parse existing section let mut builder = SectionBuilder::parse(schema, section_bytes)?;
+//! ```ignore
+//! // Parse existing section
+//! let mut builder = SectionBuilder::parse(schema, section_bytes)?;
 //!
-//! // Modify specific fields builder = builder.set("iso", 1600u32)?;      // Update ISO builder = builder.add_value("size", 6u8)?;   // Add value to existing field
+//! // Modify specific fields
+//! builder = builder.set("iso", 1600u32)?;      // Update ISO
+//! builder = builder.add_value("size", 6u8)?;   // Add value to existing field
 //!
-//! // Re-encode with changes let updated_bytes = builder.encode()?;
+//! // Re-encode with changes
+//! let updated_bytes = builder.encode()?;
 //! ```
 
 use super::constraint::TypeConstraint;
@@ -133,7 +142,11 @@ impl FieldValue {
 /// ```rust
 /// use vsf::schema::{SectionSchema, TypeConstraint};
 ///
-/// let schema = SectionSchema::new("camera") .description("Camera metadata") .field("iso", TypeConstraint::AnyUnsigned) .field("aperture", TypeConstraint::AnyFloat) .field("timestamp", TypeConstraint::AnyEagleTime);
+/// let schema = SectionSchema::new("camera")
+///     .description("Camera metadata")
+///     .field("iso", TypeConstraint::AnyUnsigned)
+///     .field("aperture", TypeConstraint::AnyFloat)
+///     .field("timestamp", TypeConstraint::AnyEagleTime);
 ///
 /// // Fields are encoded positionally in this order: iso, aperture, timestamp
 /// ```
@@ -243,7 +256,7 @@ impl SectionSchema {
 
 /// Builder for creating section instances with validation
 ///
-/// Uses Vec<FieldValue> internally to support multi-valued fields. Field names are looked up via linear search (fast for typical 3-10 field schemas).
+/// Uses `Vec<FieldValue>` internally to support multi-valued fields. Field names are looked up via linear search (fast for typical 3-10 field schemas).
 ///
 /// # Example
 /// ```rust

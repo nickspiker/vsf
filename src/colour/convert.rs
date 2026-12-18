@@ -1455,9 +1455,11 @@ impl VsfType {
     ///
     /// # Examples
     /// ```ignore
-    /// // From 8-bit gamma-encoded sRGB (full range) let colour = VsfType::from_srgb(255u8, 128u8, 64u8, ColourFormat::Rf);
+    /// // From 8-bit gamma-encoded sRGB (full range)
+    /// let colour = VsfType::from_srgb(255u8, 128u8, 64u8, ColourFormat::Rf);
     ///
-    /// // From linear float sRGB let colour = VsfType::from_srgb(1.0f32, 0.5f32, 0.25f32, ColourFormat::Rf);
+    /// // From linear float sRGB
+    /// let colour = VsfType::from_srgb(1.0f32, 0.5f32, 0.25f32, ColourFormat::Rf);
     /// ```
     pub fn from_srgb_f32<T: ColourValue<f32>>(r: T, g: T, b: T, format: ColourFormat) -> Self {
         // Apply sRGB EOTF (for integers) or pass-thru (floats already linear)
@@ -1495,9 +1497,11 @@ impl VsfType {
     ///
     /// # Examples
     /// ```ignore
-    /// // From 8-bit gamma-encoded Rec.709 (studio range [16,235]) let colour = VsfType::from_rec709(235u8, 128u8, 64u8, ColourFormat::Rf);
+    /// // From 8-bit gamma-encoded Rec.709 (studio range [16,235])
+    /// let colour = VsfType::from_rec709(235u8, 128u8, 64u8, ColourFormat::Rf);
     ///
-    /// // From linear float Rec.709 let colour = VsfType::from_rec709(1f32, 0.5f32, 0.25f32, ColourFormat::Rf);
+    /// // From linear float Rec.709
+    /// let colour = VsfType::from_rec709(1f32, 0.5f32, 0.25f32, ColourFormat::Rf);
     /// ```
     pub fn from_rec709_f32<T: ColourValue<f32>>(r: T, g: T, b: T, format: ColourFormat) -> Self {
         // Apply Rec.709 EOTF (for integers in studio range) or pass-thru (floats are linear)
@@ -1535,9 +1539,11 @@ impl VsfType {
     ///
     /// # Examples
     /// ```ignore
-    /// // From 8-bit gamma-encoded Rec.2020 (studio range [16,235]) let colour = VsfType::from_rec2020(235u8, 128u8, 64u8, ColourFormat::Rf);
+    /// // From 8-bit gamma-encoded Rec.2020 (studio range [16,235])
+    /// let colour = VsfType::from_rec2020(235u8, 128u8, 64u8, ColourFormat::Rf);
     ///
-    /// // From linear float Rec.2020 let colour = VsfType::from_rec2020(1f32, 0.5f32, 0.25f32, ColourFormat::Rf);
+    /// // From linear float Rec.2020
+    /// let colour = VsfType::from_rec2020(1f32, 0.5f32, 0.25f32, ColourFormat::Rf);
     /// ```
     pub fn from_rec2020_f32<T: ColourValue<f32>>(r: T, g: T, b: T, format: ColourFormat) -> Self {
         let r_lin = r.to_linear_rec709(); // BT.2020 uses Rec.709 OETF

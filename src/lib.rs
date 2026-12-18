@@ -1,5 +1,7 @@
 // Allow deprecated items within the crate - VSF must handle legacy types internally. External users will still see deprecation warnings when they use legacy APIs.
 #![allow(deprecated)]
+// Square brackets in these docs are notation: ranges (`R∈[0,5]`), wire layouts (`[fraction:i64]`), byte lists. rustdoc reads a bare `[x]` as a link to an item named `x`, warns when there is none, and prints the brackets as written, which is what is wanted. The warning is off so the notation can stay. The cost: a real link to a misspelt item no longer warns, so write a link that matters with its path, `[name](crate::path::name)`.
+#![allow(rustdoc::broken_intra_doc_links)]
 #![cfg_attr(not(feature = "std"), no_std)]
 
 //! # VSF (Versatile Storage Format)
@@ -20,7 +22,7 @@
 //! ### Primitives
 //! - **Integers**: `u0`-`u7` (unsigned), `i3`-`i7` (signed)
 //! - **IEEE Floats**: `f4` (binary16, as `F16`), `f5` (f32), `f6` (f64), `f7` (binary128, as `F128`)
-//! - **IEEE Complex**: `j5` (Complex<f32>), `j6` (Complex<f64>)
+//! - **IEEE Complex**: `j5` (`Complex<f32>`), `j6` (`Complex<f64>`)
 //! - **Spirix**: `s33`-`s77` (Scalar), `c33`-`c77` (Circle), and past the primitive rungs `s8E`-`sZE`, `c8E`-`cZE` with E in 4-7 (`types::spirix_wide`)
 //!
 //! ### Tensors
@@ -51,21 +53,23 @@
 //!
 //! ```text
 //! RÅ<                                  Magic number + header start
-//! z3{5}                                Format version (FIRST - determines encoding)
-//! y3{5}                                Backward compatibility version
-//! b#{header length}                    Header size (now we know how to encode it!)
-//! L#{file length}                      Total file size in bytes (optional, for TCP streaming without parse-as-you-go)
-//! eu6{current time as u64}             Eagle Time when emitted (u64 oscillations, 704ps precision). OPTIONAL — devices without a clock (no RTC, no network, pre-handshake) omit the `e` field entirely rather than lie with a placeholder. Readers detect absence by the next byte being `h` (provenance hash) instead of `e`.
-//! hp3{31}{provenance hash}             Provenance: BLAKE3 hash of content (required, always 32 bytes)
-//! ge{64}{signature}                    Ed25519 signature over entire file AFTER provinence hash is patched in (optional, rolling or provinence, must have one or the other)
-//! hb{31}{rolling_hash}                 Rolling: BLAKE3 of current state with History (optional)
-//! k#{key}                              File-level encryption key (optional)
-//! n#{field count}                      Number of fields
-//! (d3{9}raw_image:h#{hash},o#{offset},b#{size},n#{count})     Field with values
-//! (d3{9}thumbnail:h#{hash},o#{offset},b#{size},n#{count}) ...
+//!   z3{5}                                Format version (FIRST - determines encoding)
+//!   y3{5}                                Backward compatibility version
+//!   b#{header length}                    Header size (now we know how to encode it!)
+//!   L#{file length}                      Total file size in bytes (optional, for TCP streaming without parse-as-you-go)
+//!   eu6{current time as u64}             Eagle Time when emitted (u64 oscillations, 704ps precision). OPTIONAL — devices without a clock (no RTC, no network, pre-handshake) omit the `e` field entirely rather than lie with a placeholder. Readers detect absence by the next byte being `h` (provenance hash) instead of `e`.
+//!   hp3{31}{provenance hash}             Provenance: BLAKE3 hash of content (required, always 32 bytes)
+//!   ge{64}{signature}                    Ed25519 signature over entire file AFTER provinence hash is patched in (optional, rolling or provinence, must have one or the other)
+//!   hb{31}{rolling_hash}                 Rolling: BLAKE3 of current state with History (optional)
+//!   k#{key}                              File-level encryption key (optional)
+//!   n#{field count}                      Number of fields
+//!   (d3{9}raw_image:h#{hash},o#{offset},b#{size},n#{count})     Field with values
+//!   (d3{9}thumbnail:h#{hash},o#{offset},b#{size},n#{count})
+//!   ...
 //! >                                    Header end
 //!
-//! [(section_fields...)...]           Section data at offset for RAW image, note that if section is not encrypted and closer than 1MB from the header, section name, count and length are not required. otherwise all three. [d3{9}thumbnailn#{number of fields}b#{length of section}(section_fields...)...]
+//! [(section_fields...)...]           Section data at offset for RAW image, note that if section is not encrypted and closer than 1MB from the header, section name, count and length are not required. otherwise all three.
+//! [d3{9}thumbnailn#{number of fields}b#{length of section}(section_fields...)...]
 //! ```
 //!
 //! **Hash Strategy (Always BLAKE3):**
@@ -90,13 +94,20 @@
 //! A section with hierarchical fields for camera metadata:
 //!
 //! ```text
-//! [d{Imaging} (l{shutter_speed}:f6{0.01})      // 1/100s as f64 (l{aperture}:f5{2.8})            // f/2.8 as f32 (l{iso}:u4{400})                 // ISO 400 ]
+//! [d{Imaging}
+//!   (l{shutter_speed}:f6{0.01})      // 1/100s as f64
+//!   (l{aperture}:f5{2.8})            // f/2.8 as f32
+//!   (l{iso}:u4{400})                 // ISO 400
+//! ]
 //! ```
 //!
 //! Which flattens to:
 //!
 //! ```text
-//! '[' + 'd' + '3' + {7u8} + "Imaging" + '(' + 'l' + '3' + {13u8} + "shutter_speed" + ':' + 'f' + '6' + {0.01f64} + ')' + '(' + 'l' + '3' + {8u8} + "aperture"      + ':' + 'f' + '5' + {2.8f32} + ')' + '(' + 'l' + '3' + {3u8} + "iso" + ':' + 'u' + '4'+ {400u16} + ')' + ']'
+//! '[' + 'd' + '3' + {7u8} + "Imaging" +
+//! '(' + 'l' + '3' + {13u8} + "shutter_speed" + ':' + 'f' + '6' + {0.01f64} + ')' +
+//! '(' + 'l' + '3' + {8u8} + "aperture"      + ':' + 'f' + '5' + {2.8f32} + ')' +
+//! '(' + 'l' + '3' + {3u8} + "iso" + ':' + 'u' + '4'+ {400u16} + ')' + ']'
 //! ```
 //!
 //! Where 'char' indicates a single byte character, and "string" indicates ASCII text bytes.
@@ -114,7 +125,11 @@
 //! For applications requiring detailed tracking beyond the immutable creation timestamp:
 //!
 //! ```text
-//! [dHistory (ef6{1234567890.5},hb{256}{hash_at_creation},ltool:x{Lumis},lversion:z{0.1.2},lhost:x{workstation-sea}) (ef6{1234567920.3},hb{256}{hash_after_modify},ltool:x{Photon},laction:x{modified},lhost:x{laptop-pdx}) (ef6{1234567950.1},hb{256}{hash_after_access},laction:x{accessed},lhost:x{phone-mobile}) ]
+//! [dHistory
+//!  (ef6{1234567890.5},hb{256}{hash_at_creation},ltool:x{Lumis},lversion:z{0.1.2},lhost:x{workstation-sea})
+//!  (ef6{1234567920.3},hb{256}{hash_after_modify},ltool:x{Photon},laction:x{modified},lhost:x{laptop-pdx})
+//!  (ef6{1234567950.1},hb{256}{hash_after_access},laction:x{accessed},lhost:x{phone-mobile})
+//! ]
 //! ```
 //!
 //! Each history entry records the file's `hb` hash at that point in time, creating a verifiable chain of file states. To verify history integrity, recompute `hb` for each historical state by truncating the History section to that entry.
@@ -122,7 +137,21 @@
 //! Which flattens to:
 //!
 //! ```text
-//! '[' + 'd' + '1' + {7u8} + "History" + '(' + 'e' + 'f' + '6' + {1234567890.5f64} + ',' + 'h' + 'b' + '3' + {32u8} + {32 bytes BLAKE3 hash} + ',' + 'l' + '1' + {4u8} + "tool" + ':' + 'x' + '1' + {5u8} + "Lumis" + ',' + 'l' + '1' + {7u8} + "version" + ':' + 'z' + '1' + {5u8} + "0.1.2" + ',' + 'l' + '1' + {4u8} + "host" + ':' + 'x' + '2' + {15u8} + "workstation-sea" + ')' + '(' + 'e' + 'f' + '6' + {1234567920.3f64} + ',' + 'h' + 'b' + '3' + {32u8} + {32 bytes BLAKE3 hash} + ',' + 'l' + '1' + {4u8} + "tool" + ':' + 'x' + '1' + {6u8} + "Photon" + ',' + 'l' + '1' + {6u8} + "action" + ':' + 'x' + '1' + {8u8} + "modified" + ',' + 'l' + '1' + {4u8} + "host" + ':' + 'x' + '1' + {10u8} + "laptop-pdx" + ')' + '(' + 'e' + 'f' + '6' + {1234567950.1f64} + ',' + 'h' + 'b' + '3' + {32u8} + {32 bytes BLAKE3 hash} + ',' + 'l' + '1' + {6u8} + "action" + ':' + 'x' + '1' + {8u8} + "accessed" + ',' + 'l' + '1' + {4u8} + "host" + ':' + 'x' + '1' + {12u8} + "mobile" + ')' + ']'
+//! '[' + 'd' + '1' + {7u8} + "History" +
+//! '(' + 'e' + 'f' + '6' + {1234567890.5f64} + ',' +
+//!       'h' + 'b' + '3' + {32u8} + {32 bytes BLAKE3 hash} + ',' +
+//!       'l' + '1' + {4u8} + "tool" + ':' + 'x' + '1' + {5u8} + "Lumis" + ',' +
+//!       'l' + '1' + {7u8} + "version" + ':' + 'z' + '1' + {5u8} + "0.1.2" + ',' +
+//!       'l' + '1' + {4u8} + "host" + ':' + 'x' + '2' + {15u8} + "workstation-sea" + ')' +
+//! '(' + 'e' + 'f' + '6' + {1234567920.3f64} + ',' +
+//!       'h' + 'b' + '3' + {32u8} + {32 bytes BLAKE3 hash} + ',' +
+//!       'l' + '1' + {4u8} + "tool" + ':' + 'x' + '1' + {6u8} + "Photon" + ',' +
+//!       'l' + '1' + {6u8} + "action" + ':' + 'x' + '1' + {8u8} + "modified" + ',' +
+//!       'l' + '1' + {4u8} + "host" + ':' + 'x' + '1' + {10u8} + "laptop-pdx" + ')' +
+//! '(' + 'e' + 'f' + '6' + {1234567950.1f64} + ',' +
+//!       'h' + 'b' + '3' + {32u8} + {32 bytes BLAKE3 hash} + ',' +
+//!       'l' + '1' + {6u8} + "action" + ':' + 'x' + '1' + {8u8} + "accessed" + ',' +
+//!       'l' + '1' + {4u8} + "host" + ':' + 'x' + '1' + {12u8} + "mobile" + ')' + ']'
 //! ```
 //!
 //! Each history entry is a complete event enclosed in `()`'s with timestamp, tool, action, and context. The History section has its own hash in the header label record for integrity verification, but is NOT included in `hs` (static content hash). It IS included in `hb` (rolling file hash).
@@ -169,17 +198,24 @@
 //!
 //! **Element-level parsing:**
 //! ```ignore
-//! use vsf::parse; let data = vec![b'u', b'3', 42]; let mut ptr = 0; let value = parse(&data, &mut ptr)?;  // Parses one VsfType element
+//! use vsf::parse;
+//! let data = vec![b'u', b'3', 42];
+//! let mut ptr = 0;
+//! let value = parse(&data, &mut ptr)?;  // Parses one VsfType element
 //! ```
 //!
 //! **Header encoding (VsfHeader):**
 //! ```ignore
-//! use vsf::file_format::VsfHeader; let mut header = VsfHeader::new(version, backward_compat); header.add_field(field); let bytes = header.encode()?;  // Encodes header to bytes
+//! use vsf::file_format::VsfHeader;
+//! let mut header = VsfHeader::new(version, backward_compat);
+//! header.add_field(field);
+//! let bytes = header.encode()?;  // Encodes header to bytes
 //! ```
 //!
 //! **Header decoding (VsfHeader):**
 //! ```ignore
-//! use vsf::file_format::VsfHeader; let (header, header_end) = VsfHeader::decode(&bytes)?;  // Parses the full RÅ< header
+//! use vsf::file_format::VsfHeader;
+//! let (header, header_end) = VsfHeader::decode(&bytes)?;  // Parses the full RÅ< header
 //! ```
 //! `VsfHeader::decode()` is implemented at [file_format.rs](src/file_format.rs) (`VsfHeader::decode`); it returns the parsed header plus the byte offset where the header ends.
 //!
@@ -195,7 +231,9 @@
 //! ```ignore
 //! use vsf::VsfSection;
 //!
-//! let mut ptr = 0; let section = VsfSection::parse(&bytes, &mut ptr)?; // Returns VsfSection with name and Vec<VsfField> // No schema required, no validation performed
+//! let mut ptr = 0;
+//! let section = VsfSection::parse(&bytes, &mut ptr)?; // Returns VsfSection with name and Vec<VsfField>
+//! // No schema required, no validation performed
 //! ```
 //!
 //! **Use when:**
@@ -214,7 +252,9 @@
 //!
 //! let schema = SectionSchema::new("camera") .field("iso", TypeConstraint::AnyUnsigned) .field("shutter", TypeConstraint::AnyFloat);
 //!
-//! let builder = SectionBuilder::parse(schema, &section_bytes)?; // Validates section name matches schema // Validates each field against type constraints // Returns SectionBuilder for modify → re-encode workflow
+//! let builder = SectionBuilder::parse(schema, &section_bytes)?; // Validates section name matches schema
+//! // Validates each field against type constraints
+//! // Returns SectionBuilder for modify → re-encode workflow
 //! ```
 //!
 //! **Use when:**

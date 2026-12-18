@@ -3302,7 +3302,9 @@ pub fn inspect_vsf(data: &[u8]) -> Result<String, String> {
 ///
 /// Shows literal VSF wire notation:
 /// ```text
-/// [error └─ (d3{7}message : l3{24}handle claimed elsewhere) ]
+/// [error
+///   └─ (d3{7}message : l3{24}handle claimed elsewhere)
+/// ]
 /// ```
 pub fn inspect_section(data: &[u8]) -> Result<String, String> {
     if data.is_empty() || data[0] != b'[' {

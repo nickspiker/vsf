@@ -1,6 +1,6 @@
 //! High-level builder for VSF files
 //!
-//! Uses the Vec<Vec<u8>> pattern with stabilization loop to handle the chicken-and-egg problem of header size calculation.
+//! Uses the Vec<`Vec<u8>`> pattern with stabilization loop to handle the chicken-and-egg problem of header size calculation.
 //!
 //! **Note:** Every VSF file requires and automatically includes a BLAKE3 hash in the header for integrity verification. This is computed transparently during `build()`. No manual hashing required - just call `builder.build()` and you're done!
 
@@ -133,7 +133,13 @@ impl VsfBuilder {
     ///
     /// # Example
     /// ```ignore
-    /// let unsigned = VsfBuilder::new() .signed_only(VsfType::ke(pubkey.to_vec())) .build()?; let hash = verification::compute_provenance_hash(&unsigned)?; let signature = sign_async(&hash, &secret_key).await; verification::fill_provenance_hash(&mut unsigned, &hash)?; verification::fill_signature(&mut unsigned, &signature)?;
+    /// let unsigned = VsfBuilder::new()
+    ///     .signed_only(VsfType::ke(pubkey.to_vec()))
+    ///     .build()?;
+    /// let hash = verification::compute_provenance_hash(&unsigned)?;
+    /// let signature = sign_async(&hash, &secret_key).await;
+    /// verification::fill_provenance_hash(&mut unsigned, &hash)?;
+    /// verification::fill_signature(&mut unsigned, &signature)?;
     /// ```
     pub fn signed_only(mut self, pubkey: VsfType) -> Self {
         self.include_file_hash = false;
@@ -160,7 +166,11 @@ impl VsfBuilder {
     ///
     /// # Example
     /// ```ignore
-    /// VsfBuilder::new() .provenance_hash(chunk_hash) .provenance_only() .add_inline_field("pt_ack", vec![VsfType::u3(seq), VsfType::u3(buf)]) .build()
+    /// VsfBuilder::new()
+    ///     .provenance_hash(chunk_hash)
+    ///     .provenance_only()
+    ///     .add_inline_field("pt_ack", vec![VsfType::u3(seq), VsfType::u3(buf)])
+    ///     .build()
     /// ```
     pub fn add_inline_field(mut self, name: impl Into<String>, values: Vec<VsfType>) -> Self {
         self.inline_fields.push((name.into(), values));
@@ -207,7 +217,12 @@ impl VsfBuilder {
     ///
     /// # Example
     /// ```ignore
-    /// let builder = VsfBuilder::new() .add_section_with_meta( "encrypted_data", vec![("payload".to_string(), VsfType::v(b'e', encrypted_bytes))], SectionMeta::new(VsfType::ke(pubkey.to_vec())), );
+    /// let builder = VsfBuilder::new()
+    ///     .add_section_with_meta(
+    ///         "encrypted_data",
+    ///         vec![("payload".to_string(), VsfType::v(b'e', encrypted_bytes))],
+    ///         SectionMeta::new(VsfType::ke(pubkey.to_vec())),
+    ///     );
     /// ```
     pub fn add_section_with_meta(
         mut self,
@@ -229,7 +244,7 @@ impl VsfBuilder {
         self
     }
 
-    /// Add a pre-built VsfSection directly Use this when you need fields with multiple values (Vec<VsfType>)
+    /// Add a pre-built VsfSection directly Use this when you need fields with multiple values (`Vec<VsfType>`)
     pub fn add_section_direct(mut self, section: VsfSection) -> Self {
         self.sections.push((section, SectionMeta::default()));
         self
@@ -261,7 +276,7 @@ impl VsfBuilder {
         self
     }
 
-    /// Build complete VSF file using Vec<Vec<u8>> pattern with stabilization loop
+    /// Build complete VSF file using Vec<`Vec<u8>`> pattern with stabilization loop
     pub fn build(self) -> Result<Vec<u8>, String> {
         // Pre-encode all sections to know their sizes
         let mut section_data: Vec<Vec<u8>> = Vec::new();

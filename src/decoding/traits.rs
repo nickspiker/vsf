@@ -36,8 +36,9 @@ pub trait DecodeNumber: Sized {
 /// - etc.
 ///
 /// The decoder reads the encoded value and subtracts the overhead:
-/// ```ignore
-/// // Encoded: [u][4][0x01, 0x18] → 280 // Subtract overhead: 280 - 24 = 256 ✓
+/// ```text
+/// // Encoded: [u][4][0x01, 0x18] → 280
+/// // Subtract overhead: 280 - 24 = 256 ✓
 /// ```
 pub trait DecodeNumberInclusive: Sized {
     /// Decode a number in inclusive mode (subtracts encoding overhead from value)

@@ -4,7 +4,8 @@
 //! ```text
 //! RÅ<                                    Magic + header start z[version]                           Version number y[backward_compat]                   Backward compatibility version b[header_len]                         Header length in BYTES l[file_len]?                         Optional total file/wire length e[creation_time]?                    Optional creation timestamp (eu6 default, ef5/ef6 legacy) hp[32B]                              Provenance hash (BLAKE3) — REQUIRED (ke[pubkey] ge[sig] | hb[hash])?           Signature (pubkey + sig) OR rolling integrity hash, mutually exclusive n[field_count]                       Number of header field definitions
 //!
-//!   (d[section_name] h?[hash] g?[sig] k?[key] o[offset] b[size] n[count])  Header field (section pointer) ...
+//!   (d[section_name] h?[hash] g?[sig] k?[key] o[offset] b[size] n[count])  Header field (section pointer)
+//!   ...
 //! >                                      Header end
 //!
 //! [                                      Section start (if n > 0) d[section_name]                      Section name (d[field_name]:[value])              Field definition (leaf) (d[field_name]:[ (d[field_name]:[value]) ... ])  Nested section: a section as a field's value, named by the field ... ]                                      Section end
@@ -27,7 +28,17 @@ use crate::types::VsfType;
 ///
 /// # Examples
 /// ```
-/// use vsf::file_format::validate_name; assert!(validate_name("camera").is_ok()); assert!(validate_name("camera_sensor").is_ok()); assert!(validate_name("camera.sensor").is_ok()); assert!(validate_name("iso_speed_100").is_ok()); assert!(validate_name("Camera").is_err());       // uppercase assert!(validate_name("9camera").is_err());      // starts with digit assert!(validate_name(".camera").is_err());      // starts with dot assert!(validate_name("camera.").is_err());      // ends with dot assert!(validate_name("camera..sensor").is_err()); // double dot assert!(validate_name("camera__sensor").is_err()); // double underscore
+/// use vsf::file_format::validate_name;
+/// assert!(validate_name("camera").is_ok());
+/// assert!(validate_name("camera_sensor").is_ok());
+/// assert!(validate_name("camera.sensor").is_ok());
+/// assert!(validate_name("iso_speed_100").is_ok());
+/// assert!(validate_name("Camera").is_err());       // uppercase
+/// assert!(validate_name("9camera").is_err());      // starts with digit
+/// assert!(validate_name(".camera").is_err());      // starts with dot
+/// assert!(validate_name("camera.").is_err());      // ends with dot
+/// assert!(validate_name("camera..sensor").is_err()); // double dot
+/// assert!(validate_name("camera__sensor").is_err()); // double underscore
 /// ```
 pub fn validate_name(name: &str) -> Result<(), String> {
     if name.is_empty() {
@@ -239,7 +250,15 @@ impl VsfHeader {
     ///
     /// # Format
     /// ```text
-    /// RÅ<                          Magic + header start z[version]                 Version number y[backward_compat]         Backward compatibility version b[header_length_bytes]     Header length in BYTES e[creation_time]           Creation timestamp (eu6 default, ef5/ef6 legacy) hp[hash]                   Provenance hash (BLAKE3) hb[hash]?                  Optional rolling hash (BLAKE3) n[field_count]             Number of header fields (...)                      Header fields
+    /// RÅ<                          Magic + header start
+    ///   z[version]                 Version number
+    ///   y[backward_compat]         Backward compatibility version
+    ///   b[header_length_bytes]     Header length in BYTES
+    ///   e[creation_time]           Creation timestamp (eu6 default, ef5/ef6 legacy)
+    ///   hp[hash]                   Provenance hash (BLAKE3)
+    ///   hb[hash]?                  Optional rolling hash (BLAKE3)
+    ///   n[field_count]             Number of header fields
+    ///   (...)                      Header fields
     /// >                            Header end
     /// ```
     pub fn decode(data: &[u8]) -> Result<(Self, usize), String> {
@@ -954,7 +973,9 @@ impl VsfSection {
     ///
     /// # Example
     /// ```ignore
-    /// let section = VsfSection::new("metadata") .field("width", VsfType::u(1920, false)) .field("height", VsfType::u(1080, false));
+    /// let section = VsfSection::new("metadata")
+    ///     .field("width", VsfType::u(1920, false))
+    ///     .field("height", VsfType::u(1080, false));
     /// ```
     pub fn field(mut self, name: impl Into<String>, value: VsfType) -> Self {
         self.add_field(name, value);
@@ -970,7 +991,9 @@ impl VsfSection {
     ///
     /// # Example
     /// ```ignore
-    /// let section = VsfSection::new("metadata") .field("width", VsfType::u(1920, false)) .field_opt("description", description_opt);  // Only added if Some
+    /// let section = VsfSection::new("metadata")
+    ///     .field("width", VsfType::u(1920, false))
+    ///     .field_opt("description", description_opt);  // Only added if Some
     /// ```
     pub fn field_opt(mut self, name: impl Into<String>, value: Option<VsfType>) -> Self {
         if let Some(v) = value {
@@ -988,7 +1011,11 @@ impl VsfSection {
     ///
     /// # Example
     /// ```ignore
-    /// let fields = vec![ ("width".to_string(), VsfType::u(1920, false)), ("height".to_string(), VsfType::u(1080, false)), ]; let section = VsfSection::new("metadata").fields(fields);
+    /// let fields = vec![
+    ///     ("width".to_string(), VsfType::u(1920, false)),
+    ///     ("height".to_string(), VsfType::u(1080, false)),
+    /// ];
+    /// let section = VsfSection::new("metadata").fields(fields);
     /// ```
     pub fn fields(mut self, fields: Vec<(String, VsfType)>) -> Self {
         for (name, value) in fields {
@@ -1057,7 +1084,9 @@ impl VsfSection {
     /// # Format
     ///
     /// ```text
-    /// Small files:  [d"section_name"(d"field":val)...] Large files:  [d"section_name"n{5}b{203}(d"field":val)...] ↑    ↑
+    /// Small files:  [d"section_name"(d"field":val)...]
+    /// Large files:  [d"section_name"n{5}b{203}(d"field":val)...]
+    ///                               ↑    ↑
     ///                               |    total section length (inclusive)
     ///                               field count
     /// ```
@@ -1067,7 +1096,10 @@ impl VsfSection {
     /// The `b{}` value uses **inclusive encoding** - it includes its own size in the total. This avoids the "255 + overhead = 256 BOINK" problem where adding the length field's size pushes you into a larger encoding:
     ///
     /// ```text
-    /// Content = 252 bytes, need to add b{} (3 bytes for values < 256) Naive:  252 + 3 = 255 → fits in u8 → b3{255} ✓ But:    253 + 3 = 256 → needs u16 → b4{} is 4 bytes! 253 + 4 = 257 → still fits u16 ✓
+    /// Content = 252 bytes, need to add b{} (3 bytes for values < 256)
+    /// Naive:  252 + 3 = 255 → fits in u8 → b3{255} ✓
+    /// But:    253 + 3 = 256 → needs u16 → b4{} is 4 bytes!
+    ///         253 + 4 = 257 → still fits u16 ✓
     ///
     /// Inclusive encoding handles this automatically by including its own overhead in the encoded value, converging to the correct size.
     /// ```

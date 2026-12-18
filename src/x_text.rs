@@ -385,7 +385,7 @@ nfc_subset!("x-lang16", lang16, "`x-lang16`: the latin set, plus Cyrillic, Cyril
 /// So the n-th free codepoint holds the n-th free codeword, and both directions are a count of pinned entries below a point plus arithmetic inside a run of equal-length free codewords.
 ///
 /// The tables:
-/// - The pinned entries, as a [`Subset`] (build.rs `x_subset`, name `full`).
+/// - The pinned entries, as a `Subset` (build.rs `x_subset`, name `full`).
 /// - `FREE`: the free codewords in code order as runs of equal length, each (first codeword left-aligned to 24 bits, its free index, length), closed by (1 << 24, the free count, 0).
 #[cfg(feature = "x-full")]
 pub mod full {

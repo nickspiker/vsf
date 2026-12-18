@@ -21,9 +21,17 @@ pub enum LayoutOrder {
 /// ```
 /// use vsf::Tensor;
 ///
-/// // 2D image: 1920×1080 u16 pixels let img = Tensor::new( vec![1920, 1080], vec![0u16; 1920 * 1080] );
+/// // 2D image: 1920×1080 u16 pixels
+/// let img = Tensor::new(
+///     vec![1920, 1080],
+///     vec![0u16; 1920 * 1080]
+/// );
 ///
-/// // 3D tensor: 100×200×3 RGB let rgb = Tensor::new( vec![100, 200, 3], vec![0u8; 100 * 200 * 3] );
+/// // 3D tensor: 100×200×3 RGB
+/// let rgb = Tensor::new(
+///     vec![100, 200, 3],
+///     vec![0u8; 100 * 200 * 3]
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tensor<T> {
@@ -44,9 +52,19 @@ pub struct Tensor<T> {
 /// ```
 /// use vsf::StridedTensor;
 ///
-/// // Column-major 1000×1000 matrix let mat = StridedTensor::new( vec![1000, 1000], vec![1, 1000],  // Column-major stride vec![0.0f64; 1_000_000] );
+/// // Column-major 1000×1000 matrix
+/// let mat = StridedTensor::new(
+///     vec![1000, 1000],
+///     vec![1, 1000],  // Column-major stride
+///     vec![0.0f64; 1_000_000]
+/// );
 ///
-/// // 2D slice with custom stride let slice = StridedTensor::new( vec![100, 50], vec![200, 2],  // Every other element vec![0u8; 10_000] );
+/// // 2D slice with custom stride
+/// let slice = StridedTensor::new(
+///     vec![100, 50],
+///     vec![200, 2],  // Every other element
+///     vec![0u8; 10_000]
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct StridedTensor<T> {
@@ -147,7 +165,7 @@ impl<T> StridedTensor<T> {
 /// - Samples packed MSB-first, big-endian across byte boundaries
 /// - Only low `bit_depth` bits of input values are packed; high bits ignored
 /// - Final byte zero-padded to align to 8-bit boundary
-/// - Row-major storage (like Tensor<T>)
+/// - Row-major storage (like `Tensor<T>`)
 ///
 /// # Use Cases
 /// - Camera RAW data (10-bit, 12-bit, 14-bit sensors)
@@ -408,7 +426,9 @@ impl BitPackedTensor {
     ///
     /// # Examples
     /// ```ignore
-    /// // Generic - works with any unsigned type let samples: Vec<u16> = vec![2048; 1920 * 1080]; let tensor = BitPackedTensor::pack(12, vec![1920, 1080], &samples);
+    /// // Generic - works with any unsigned type
+    /// let samples: Vec<u16> = vec![2048; 1920 * 1080];
+    /// let tensor = BitPackedTensor::pack(12, vec![1920, 1080], &samples);
     /// ```
     pub fn pack<T: PackableUnsigned>(bit_depth: u8, shape: Vec<usize>, samples: &[T]) -> Self {
         T::pack_samples(bit_depth, shape, samples)
@@ -417,17 +437,19 @@ impl BitPackedTensor {
     /// Unpack to the minimal type that fits bit_depth
     ///
     /// Returns:
-    /// - Vec<u8> for 1-8 bit depths
-    /// - Vec<u16> for 9-16 bit depths
-    /// - Vec<u32> for 17-32 bit depths
-    /// - Vec<u64> for 33-64 bit depths
-    /// - Vec<u128> for 65-128 bit depths
+    /// - `Vec<u8>` for 1-8 bit depths
+    /// - `Vec<u16>` for 9-16 bit depths
+    /// - `Vec<u32>` for 17-32 bit depths
+    /// - `Vec<u64>` for 33-64 bit depths
+    /// - `Vec<u128>` for 65-128 bit depths
     ///
     /// Use explicit unpack_u8(), unpack_u16() etc. if you need a specific type.
     ///
     /// # Examples
     /// ```ignore
-    /// let tensor = BitPackedTensor::pack(12, vec![100, 100], &samples); // Auto-sized, then promoted to u64 let unpacked = tensor.unpack().into_u64();
+    /// let tensor = BitPackedTensor::pack(12, vec![100, 100], &samples);
+    /// // Auto-sized, then promoted to u64
+    /// let unpacked = tensor.unpack().into_u64();
     /// ```
     pub fn unpack(&self) -> UnpackedSamples {
         let bits = self.bit_depth as usize;

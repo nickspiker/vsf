@@ -11,9 +11,11 @@
 //!
 //! # Examples ∞
 //! ```ignore
-//! use vsf::builders::*; use vsf::types::*;
+//! use vsf::builders::*;
+//! use vsf::types::*;
 //!
-//! // RAW camera image (12-bit sensor) let raw = raw_image(12, 4096, 3072, pixel_data);
+//! // RAW camera image (12-bit sensor)
+//! let raw = raw_image(12, 4096, 3072, pixel_data);
 
 use crate::prelude::*;
 use crate::types::{BitPackedTensor, Tensor, VsfType, WorldCoord};
@@ -931,11 +933,17 @@ impl LensBuilder {
 ///
 /// # Example
 /// ```ignore
-/// use vsf::builders::RawImageBuilder; use vsf::types::BitPackedTensor;
+/// use vsf::builders::RawImageBuilder;
+/// use vsf::types::BitPackedTensor;
 ///
-/// let samples: Vec<u64> = vec![2048; 4096 * 3072]; let image = BitPackedTensor::pack(12, vec![4096, 3072], &samples);
+/// let samples: Vec<u64> = vec![2048; 4096 * 3072];
+/// let image = BitPackedTensor::pack(12, vec![4096, 3072], &samples);
 ///
-/// let mut raw = RawImageBuilder::new(image); raw.camera.iso_speed = Some((800, 1)); raw.camera.exposure_osc = Some(ShutterTime::from_seconds(1, 60)?.oscillations()); raw.raw.cfa_pattern = Some(vec![b'R', b'G', b'G', b'B']); raw.lens.make = Some("Sony".to_string());
+/// let mut raw = RawImageBuilder::new(image);
+/// raw.camera.iso_speed = Some((800, 1));
+/// raw.camera.exposure_osc = Some(ShutterTime::from_seconds(1, 60)?.oscillations());
+/// raw.raw.cfa_pattern = Some(vec![b'R', b'G', b'G', b'B']);
+/// raw.lens.make = Some("Sony".to_string());
 ///
 /// let bytes = raw.build()?;
 /// ```
@@ -979,7 +987,8 @@ impl RawImageBuilder {
 ///
 /// # Example
 /// ```ignore
-/// let samples: Vec<u64> = vec![2048; 4096 * 3072]; // 12-bit mid-gray let raw = raw_image(12, 4096, 3072, samples);
+/// let samples: Vec<u64> = vec![2048; 4096 * 3072]; // 12-bit mid-gray
+/// let raw = raw_image(12, 4096, 3072, samples);
 /// ```
 pub fn raw_image(bit_depth: u8, width: usize, height: usize, samples: Vec<u64>) -> VsfType {
     let tensor = BitPackedTensor::pack(bit_depth, vec![width, height], &samples);
@@ -992,7 +1001,11 @@ pub fn raw_image(bit_depth: u8, width: usize, height: usize, samples: Vec<u64>) 
 ///
 /// # Example
 /// ```ignore
-/// let track = gps_track(vec![ (40.7128, -74.0060),  // NYC (51.5074, -0.1278),   // London (35.6762, 139.6503),  // Tokyo ]);
+/// let track = gps_track(vec![
+///     (40.7128, -74.0060),  // NYC
+///     (51.5074, -0.1278),   // London
+///     (35.6762, 139.6503),  // Tokyo
+/// ]);
 /// ```
 pub fn gps_track(coords: Vec<(f64, f64)>) -> Vec<WorldCoord> {
     coords
@@ -1005,7 +1018,8 @@ pub fn gps_track(coords: Vec<(f64, f64)>) -> Vec<WorldCoord> {
 ///
 /// # Example
 /// ```ignore
-/// let nyc = gps_waypoint(40.7128, -74.0060); let encoded = VsfType::w(nyc).flatten();
+/// let nyc = gps_waypoint(40.7128, -74.0060);
+/// let encoded = VsfType::w(nyc).flatten();
 /// ```
 pub fn gps_waypoint(lat: f64, lon: f64) -> WorldCoord {
     WorldCoord::from_lat_lon(lat, lon)
@@ -1017,7 +1031,11 @@ pub fn gps_waypoint(lat: f64, lon: f64) -> WorldCoord {
 ///
 /// # Example
 /// ```ignore
-/// let (img, loc) = geotagged_photo( 1920, 1080, rgb_data, 40.7128, -74.0060  // Photo taken in NYC );
+/// let (img, loc) = geotagged_photo(
+///     1920, 1080,
+///     rgb_data,
+///     40.7128, -74.0060  // Photo taken in NYC
+/// );
 /// ```
 pub fn geotagged_photo(
     width: usize,
@@ -1045,7 +1063,12 @@ pub fn geotagged_photo(
 ///
 /// # VSF Structure Created
 /// ```text
-/// RÅ<...n1 or n2 labels...> [(dimage:p[bitdepth, shape, pixels])    ← Image is FIRST field (self-describing!) (diso speed:u...)                      ← Optional metadata follows (dexposure_osc:u...) (dcfa pattern:t_u3['R','G','G','B'])   ← ASCII characters for readability (dcolour matrix:t_f6[...])]
+/// RÅ<...n1 or n2 labels...>
+/// [(dimage:p[bitdepth, shape, pixels])    ← Image is FIRST field (self-describing!)
+///  (diso speed:u...)                      ← Optional metadata follows
+///  (dexposure_osc:u...)
+///  (dcfa pattern:t_u3['R','G','G','B'])   ← ASCII characters for readability
+///  (dcolour matrix:t_f6[...])]
 /// ```
 ///
 /// If TOKEN auth is provided, creates TWO labels: "token auth" and "raw" If no TOKEN auth, creates ONE label: "raw" only

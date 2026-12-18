@@ -27,7 +27,10 @@ use super::tensors::{parse_bitpacked_tensor, parse_strided_tensor, parse_tensor}
 ///
 /// # Example
 /// ```ignore
-/// let data = vec![b'u', b'3', 42]; let mut pointer = 0; let value = parse(&data, &mut pointer)?; // pointer is now 3, value is VsfType::u3(42)
+/// let data = vec![b'u', b'3', 42];
+/// let mut pointer = 0;
+/// let value = parse(&data, &mut pointer)?;
+/// // pointer is now 3, value is VsfType::u3(42)
 /// ```
 pub fn parse(data: &[u8], pointer: &mut usize) -> Result<VsfType, DecodeError> {
     if *pointer >= data.len() {

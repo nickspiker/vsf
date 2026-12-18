@@ -2,7 +2,7 @@
 //!
 //! [`crate::VsfHeader::decode`] and [`crate::VsfSection::parse`] want the whole document in memory and copy every value they meet, which is right for a 2 KB message and wrong for a 50-megapixel plane or a 4 GB recording. A [`Document`] opens a [`ByteSource`] — a slice, a `Vec`, a `File` — by reading its header (and nothing past it), hands out the table of contents, and fetches a section's bytes only when asked. For the bulk values, the bit-packed planes and wrapped payloads, [`Document::packed`] and [`Document::wrapped`] locate the payload without copying it, and [`Document::packed_rows_u16`] reads just the rows a viewer needs.
 //!
-//! A document edited by appending (see [`append`]) ends in a trailer naming its latest header; `open` follows it, and [`Document::generations`] walks the chain back to the original. Offsets in a table of contents are measured from the start of the file, so a section is found by its entry wherever it was written, never by scanning.
+//! A document edited by appending (see [`append`](crate::container::append)) ends in a trailer naming its latest header; `open` follows it, and [`Document::generations`] walks the chain back to the original. Offsets in a table of contents are measured from the start of the file, so a section is found by its entry wherever it was written, never by scanning.
 
 pub mod append;
 pub mod skip;

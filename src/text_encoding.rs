@@ -113,9 +113,11 @@ pub fn encode_text(text: &str) -> (Vec<u8>, usize) {
 ///
 /// # Example
 /// ```ignore
-/// let (decoded, bytes_used) = decode_text(&encoded_bytes, 5)?; assert_eq!(decoded, "Hello");
+/// let (decoded, bytes_used) = decode_text(&encoded_bytes, 5)?;
+/// assert_eq!(decoded, "Hello");
 ///
-/// // Or ignore bytes_consumed: let (decoded, _) = decode_text(&encoded_bytes, 5)?;
+/// // Or ignore bytes_consumed:
+/// let (decoded, _) = decode_text(&encoded_bytes, 5)?;
 /// ```
 pub fn decode_text(bytes: &[u8], char_count: usize) -> Result<(String, usize), &'static str> {
     decode_text_with_size(bytes, char_count)

@@ -18,11 +18,17 @@
 //! ```
 //! use vsf::WorldCoord;
 //!
-//! // From latitude/longitude let nyc = WorldCoord::from_lat_lon(40.7128, -74.0060); println!("{}", nyc.to_words()); // "work kid long..."
+//! // From latitude/longitude
+//! let nyc = WorldCoord::from_lat_lon(40.7128, -74.0060);
+//! let words = nyc.to_words(); // Seven words
 //!
-//! // From 7-word encoding (with error correction) let coord = WorldCoord::from_words("work kid long time place great world").unwrap(); let (lat, lon) = coord.to_lat_lon();
+//! // From 7-word encoding (with error correction)
+//! let coord = WorldCoord::from_words(&words).unwrap();
+//! let (lat, lon) = coord.to_lat_lon();
 //!
-//! // Raw u64 for serialization let raw = coord.raw(); let restored = WorldCoord::from_raw(raw);
+//! // Raw u64 for serialization
+//! let raw = coord.raw();
+//! let restored = WorldCoord::from_raw(raw);
 //! ```
 
 use crate::prelude::*;
