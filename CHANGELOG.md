@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Format v11 still. One addition to a closed vocabulary: a reader from 0.11.4 or earlier refuses a plane, view or flat image tagged `tg2` by name ("unknown encoding"), cleanly and never as a misread.
+
+### Added
+- **`tanhgamma2`, short `tg2`: VSF RGB for imagery** ([`colour.md`](colour.md), "Imagery: tanh, Then Gamma 2"; the owner, 2026-12-20). `encoded = √tanh(linear)`, decoded as `atanh(encoded²)`: the two steps of `gamma2tanh` in the other order. Diffuse white at code 223 of 256, the top 8-bit code from 2.8 times white up, 96 codes from a quarter of white to white where `g2t` has 77. It is the curve Mahere's imagery cells have stored since 2026-10-09 under a tone byte of their own, now a tag any reader knows. No headroom parameter.
+  - `visual::Encoding::TanhGamma2`, one of VSF's own (`is_vsf`), so a plane, a view and the flat `image` section take it.
+  - `colour::convert`: `linearize_tanhgamma2_*` and `delinearize_tanhgamma2_*` for f32 (0 to 1, 8-bit, 16-bit, any depth from 1 to 16, RGB triples) and for S44 (0 to 1, 8-bit, 16-bit), settled against the decoder as `g2t`'s are.
+  - `tests/tanhgamma2.rs`: every code of 8, 10, 12 and 16 bits round-trips in f32, every 8-bit code in S44 and 16-bit within one code, white and the top code where the spec says, and the curve is told from `g2t`.
+- Not added: `ColourValue` gets no `tanhgamma2` methods (two more required methods would break implementors outside this crate), and the vestigial `spectral_image::Transfer` is left as it was.
+
 ## [0.11.4] - 2026-12-17
 
 Format v11 still. One addition, bytes that 0.11.3 and earlier cannot read: such a reader refuses a value under any new marker ("Unknown signature algorithm: n", "Unknown verification key algorithm: n", "Unknown signing key algorithm: f"), cleanly and never as a misread.

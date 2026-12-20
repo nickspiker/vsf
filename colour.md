@@ -179,6 +179,31 @@ What this needs:
 
 HLG (ITU-R BT.2100) has the same structure: a square root below a knee, a compressive curve above it, diffuse white near 75% of the signal. It has proven that structure in broadcast. `gamma2tanh` replaces HLG's knee, its log segment, its hard clip and its three fitted constants (a = 0.17883277, b = 0.28466892, c = 0.55991073) with one smooth curve whose headroom is exact from the bit depth. Diffuse white lands at 76% of the signal, essentially where HLG puts it.
 
+## Imagery: tanh, Then Gamma 2 (`tanhgamma2`)
+
+**`tanhgamma2` is VSF RGB with a little headroom and most of its codes below white: tanh, then gamma 2, per channel.** The same two steps as `gamma2tanh`, in the other order. Same primaries, same white, same ×2ⁿ truncation.
+
+**Encoding:** `encoded = √tanh(linear)`
+**Linearization:** `linear = atanh(encoded²)`
+
+Linear 1.0 is diffuse white. It encodes to √tanh(1) = 0.8727, code 223 of 256. Twice white is code 251, and the top 8-bit code holds everything from 2.8 times white up (its bucket bottom is atanh((255/256)²) = 2.77).
+
+It is for pictures of sunlit ground and cloud: aerial and satellite imagery, where nearly every sample is at or under white and the few above it (snow on a slope facing the sun, glint) are within a stop and a half. Against `g2t` at 8 bits:
+
+| | `g2t` | `tg2` |
+|---|---|---|
+| diffuse white | code 194 | code 223 |
+| codes from a quarter of white to white | 77 | 96 |
+| top code's bucket bottom | 9.6 × white | 2.77 × white |
+
+Near black the two are the same curve, both √linear. Use `g2t` when the content has real highlights (lamps, speculars, the sun), `tg2` when it is reflectance with a margin, and plain gamma 2 when nothing passes white.
+
+There is no headroom parameter: the tanh takes the light as it is, white at 1.0.
+
+Quantization is the same ×2ⁿ truncation as gamma 2 and `g2t`, settled against the decoder, and every code at every depth from 1 to 16 bits round-trips (`tests/tanhgamma2.rs`). A code decodes to the bottom of its bucket. A reader that averages decoded samples and encodes the mean again (a pyramid of means) may read each code at the middle of its bucket for that sum, so the mean of equal codes is that code; that is the reader's arithmetic and changes nothing a file holds.
+
+A plane, view or flat image says `encoding: tg2`. `tanhgamma2` is the same tag spelled long: readers accept either, and writers write `tg2`. The short name keeps `g2` whole and is not `g2t` reversed, so a transposed tag is refused by name and never read as the other curve. A reader that takes `tg2` codes for `g2t` shows white 1.8 times too bright, and one that takes `g2t` codes for `tg2` shows it at 0.65: wrong enough to see at once.
+
 ## Display Mapping
 
 Storage and display are separate stages, and stay separate. An encoding (`gamma2`, `g2t`, `linear`) says what scene light a code holds, diffuse white at 1.0, and never changes with the screen. Display mapping says how one particular display shows that light, and is never written back into a file. A display's own highlight curve may resemble `g2t`'s tanh; that is coincidence, not a shared definition.

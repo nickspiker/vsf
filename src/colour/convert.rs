@@ -2472,6 +2472,78 @@ pub fn delinearize_gamma2tanh_rgb_f32(r: f32, g: f32, b: f32) -> (u8, u8, u8) {
     )
 }
 
+// ==================== TANH + GAMMA 2 FUNCTIONS ====================
+//
+// `tanhgamma2` (colour.md, "Imagery: tanh, Then Gamma 2"): tanh, then gamma 2, per channel, the two steps of `gamma2tanh` in the other order. Linear 1.0 is diffuse white and lands on √tanh(1), code 223 of 256; the top 8-bit code holds everything from 2.8 times white up. Integer codes decode at the bucket bottom exactly as gamma 2 does.
+
+/// Linearize a tanhgamma2 encoded value (0-1 range): `atanh(encoded²)`.
+///
+/// An encoded value of 1.0 is infinitely bright (atanh(1) = ∞); integer codes never reach it.
+pub fn linearize_tanhgamma2_f32(encoded: f32) -> f32 {
+    (encoded * encoded).atanh()
+}
+
+/// Delinearize a linear value to tanhgamma2 (0-1 range): `√tanh(linear)`.
+///
+/// Linear 1.0 is diffuse white; any finite brightness above it encodes below 1.0.
+pub fn delinearize_tanhgamma2_f32(linear: f32) -> f32 {
+    linear.tanh().sqrt()
+}
+
+/// Linearize an 8-bit tanhgamma2 code (×256, bucket bottom, as gamma 2)
+pub fn linearize_tanhgamma2_u8_f32(encoded: u8) -> f32 {
+    linearize_tanhgamma2_f32(encoded as f32 / 256.)
+}
+
+/// Delinearize a linear value to an 8-bit tanhgamma2 code (×256 truncation, as gamma 2)
+pub fn delinearize_tanhgamma2_u8_f32(linear: f32) -> u8 {
+    tanhgamma2_code_f32(linear, 8) as u8
+}
+
+/// Linearize a 16-bit tanhgamma2 code (×65536, bucket bottom, as gamma 2)
+pub fn linearize_tanhgamma2_u16_f32(encoded: u16) -> f32 {
+    linearize_tanhgamma2_f32(encoded as f32 / 65536.)
+}
+
+/// Delinearize a linear value to a 16-bit tanhgamma2 code (×65536 truncation, as gamma 2)
+pub fn delinearize_tanhgamma2_u16_f32(linear: f32) -> u16 {
+    tanhgamma2_code_f32(linear, 16) as u16
+}
+
+/// Linearize a tanhgamma2 code of any depth from 1 to 16 bits: ×2ⁿ, bucket bottom.
+pub fn linearize_tanhgamma2_bits_f32(encoded: u32, bits: u32) -> f32 {
+    linearize_tanhgamma2_f32(encoded as f32 / (1u32 << bits) as f32)
+}
+
+/// Delinearize a linear value to a tanhgamma2 code of any depth from 1 to 16 bits: ×2ⁿ truncation.
+pub fn delinearize_tanhgamma2_bits_f32(linear: f32, bits: u32) -> u32 {
+    tanhgamma2_code_f32(linear, bits)
+}
+
+/// The tanhgamma2 code for `linear` at `bits` (1 to 16): the largest code whose bucket bottom (the value it decodes to) is at or below `linear`, settled against the decoder as `gamma2tanh_code_f32` is and for the same reason (tanh and atanh are not exact inverses).
+fn tanhgamma2_code_f32(linear: f32, bits: u32) -> u32 {
+    let estimate = (delinearize_tanhgamma2_f32(linear) * (1u32 << bits) as f32) as u32;
+    settle_code_f32(estimate, (1u32 << bits) - 1, linear, |c| linearize_tanhgamma2_bits_f32(c, bits))
+}
+
+/// Linearize an RGB triple (8-bit tanhgamma2 per channel)
+pub fn linearize_tanhgamma2_rgb_f32(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
+    (
+        linearize_tanhgamma2_u8_f32(r),
+        linearize_tanhgamma2_u8_f32(g),
+        linearize_tanhgamma2_u8_f32(b),
+    )
+}
+
+/// Delinearize a linear RGB triple to 8-bit tanhgamma2 per channel
+pub fn delinearize_tanhgamma2_rgb_f32(r: f32, g: f32, b: f32) -> (u8, u8, u8) {
+    (
+        delinearize_tanhgamma2_u8_f32(r),
+        delinearize_tanhgamma2_u8_f32(g),
+        delinearize_tanhgamma2_u8_f32(b),
+    )
+}
+
 // ==================== GAMMA 2 + TANH (HDR) FUNCTIONS (S44) ====================
 
 /// Linearize a gamma2tanh encoded value (0-1 range, S44 version): `atanh(encoded)²`.
@@ -2563,6 +2635,57 @@ pub fn delinearize_gamma2tanh_rgb_s44(r: S44, g: S44, b: S44) -> (u8, u8, u8) {
         delinearize_gamma2tanh_u8_s44(g),
         delinearize_gamma2tanh_u8_s44(b),
     )
+}
+
+// ==================== TANH + GAMMA 2 FUNCTIONS (S44) ====================
+
+/// Linearize a tanhgamma2 encoded value (0-1 range, S44 version): `atanh(encoded²)`.
+#[cfg(feature = "spirix")]
+#[inline]
+pub fn linearize_tanhgamma2_s44(encoded: S44) -> S44 {
+    atanh_s44(encoded.square())
+}
+
+/// Delinearize a linear value to tanhgamma2 (0-1 range, S44 version): `√tanh(linear)`
+#[cfg(feature = "spirix")]
+#[inline]
+pub fn delinearize_tanhgamma2_s44(linear: S44) -> S44 {
+    linear.tanh().sqrt()
+}
+
+/// The S44 tanhgamma2 code for `linear` at `bits` (8 or 16): the largest code whose decoded value is at or below `linear`, settled against the decoder as in `gamma2tanh_code_s44`.
+#[cfg(feature = "spirix")]
+fn tanhgamma2_code_s44(linear: S44, bits: isize) -> u32 {
+    let estimate = (delinearize_tanhgamma2_s44(linear) << bits).to_u32();
+    settle_code_s44(estimate, (1u32 << bits) - 1, linear, |c| linearize_tanhgamma2_s44(S44::from(c) >> bits))
+}
+
+/// Linearize an 8-bit tanhgamma2 code (S44 version)
+#[cfg(feature = "spirix")]
+#[inline]
+pub fn linearize_tanhgamma2_u8_s44(encoded: u8) -> S44 {
+    linearize_tanhgamma2_s44(S44::from(encoded) >> 8isize)
+}
+
+/// Delinearize a linear value to an 8-bit tanhgamma2 code (S44 version)
+#[cfg(feature = "spirix")]
+#[inline]
+pub fn delinearize_tanhgamma2_u8_s44(linear: S44) -> u8 {
+    tanhgamma2_code_s44(linear, 8) as u8
+}
+
+/// Linearize a 16-bit tanhgamma2 code (S44 version)
+#[cfg(feature = "spirix")]
+#[inline]
+pub fn linearize_tanhgamma2_u16_s44(encoded: u16) -> S44 {
+    linearize_tanhgamma2_s44(S44::from(encoded) >> 16isize)
+}
+
+/// Delinearize a linear value to a 16-bit tanhgamma2 code (S44 version)
+#[cfg(feature = "spirix")]
+#[inline]
+pub fn delinearize_tanhgamma2_u16_s44(linear: S44) -> u16 {
+    tanhgamma2_code_s44(linear, 16) as u16
 }
 
 /// Apply sRGB OETF (gamma encoding) using S44 arithmetic

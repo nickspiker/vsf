@@ -89,7 +89,7 @@ closed_vocab!(TrackKind { Beam => "beam", Wave => "wave", Timecode => "timecode"
 closed_vocab!(TrackRole { Capture => "capture", Derived => "derived", Display => "display", Preview => "preview", Calibration => "calibration" }, "track role");
 closed_vocab!(PlaneRole { Sensor => "sensor", Display => "display", Preview => "preview", Depth => "depth", Ir => "ir", Uv => "uv", Confidence => "confidence", Motion => "motion", Phase => "phase", Matte => "matte", Mask => "mask", Alpha => "alpha", Dark => "dark", Flat => "flat", Bias => "bias", Derived => "derived" }, "plane role");
 closed_vocab!(Encoding {
-    Linear => "linear", Gamma2 => "gamma2", Gamma2Tanh => "g2t" | "gamma2tanh",
+    Linear => "linear", Gamma2 => "gamma2", Gamma2Tanh => "g2t" | "gamma2tanh", TanhGamma2 => "tg2" | "tanhgamma2",
     Srgb => "srgb", Bt1886 => "bt1886", AdobeRgb => "adobe_rgb", Prophoto => "prophoto", Pq => "pq", Hlg => "hlg",
     Gamma18 => "gamma18", Gamma22 => "gamma22", Gamma26 => "gamma26", Bt709 => "bt709", Smpte240m => "smpte240m", Dcdm => "dcdm",
     Slog => "slog", Slog2 => "slog2", Slog3 => "slog3", Logc3 => "logc3", Logc4 => "logc4", Vlog => "vlog",
@@ -109,7 +109,7 @@ closed_vocab!(Primaries {
 }, "primaries");
 closed_vocab!(Purpose { Default => "default", Preview => "preview", Print => "print", Technical => "technical" }, "view purpose");
 
-/// What light a code holds. VSF's own encodings (`linear`, `gamma2`, `g2t`) quantise ×2ⁿ with a code at the bottom of its bucket. The rest are a source's own transfer, kept so a plane can hold a JPEG, a TIFF, an AVIF, a film scan or camera log footage exactly as it was written, each named for the specification that defines it:
+/// What light a code holds. VSF's own encodings (`linear`, `gamma2`, `g2t`, `tg2`) quantise ×2ⁿ with a code at the bottom of its bucket. The rest are a source's own transfer, kept so a plane can hold a JPEG, a TIFF, an AVIF, a film scan or camera log footage exactly as it was written, each named for the specification that defines it:
 /// - stills and displays: `srgb` (IEC 61966-2-1, also Display P3's), `bt1886` (BT.709/BT.2020 SDR reference display), `adobe_rgb` (563/256), `prophoto` (ROMM RGB), `gamma18`, `gamma22`, `gamma26`, `smpte240m`, `dcdm` (cinema X'Y'Z', white at 48 cd/m²);
 /// - HDR: `pq`, `hlg` (BT.2100, diffuse white per BT.2408);
 /// - cameras: `bt709` (the BT.709/601 camera curve, scene light), `slog`, `slog2`, `slog3`, `logc3` (EI 800), `logc4`, `vlog`, `clog`, `clog2`, `clog3`, `flog`, `flog2`, `nlog`, `dlog`, `llog`, `apple_log`, `mi_log`, `log3g10`, `log3g12`, `protune`, `tlog`, `bmd_film_gen5`;
@@ -119,10 +119,10 @@ closed_vocab!(Purpose { Default => "default", Preview => "preview", Print => "pr
 impl Encoding {
     /// One of VSF's own encodings, quantised ×2ⁿ, bucket bottom.
     pub fn is_vsf(self) -> bool {
-        matches!(self, Encoding::Linear | Encoding::Gamma2 | Encoding::Gamma2Tanh)
+        matches!(self, Encoding::Linear | Encoding::Gamma2 | Encoding::Gamma2Tanh | Encoding::TanhGamma2)
     }
 
-    /// Light (diffuse white = 1.0) of a signal 0 to 1 in this encoding. `linear` is the signal itself; `g2t`, `pq` and `hlg` return light above 1 for their highlights. A `g2t` signal of 1 would be infinite light and is taken as the largest finite one.
+    /// Light (diffuse white = 1.0) of a signal 0 to 1 in this encoding. `linear` is the signal itself; `g2t`, `tg2`, `pq` and `hlg` return light above 1 for their highlights. A `g2t` or `tg2` signal of 1 would be infinite light and is taken as the largest finite one.
     #[allow(deprecated)]
     pub fn light_f32(self, signal: f32) -> f32 {
         use crate::colour::{convert, legacy::transfer as legacy, transfer};
@@ -133,6 +133,7 @@ impl Encoding {
                 e * e
             }
             Encoding::Gamma2Tanh => convert::linearize_gamma2tanh_f32(signal.clamp(0., 1. - f32::EPSILON)),
+            Encoding::TanhGamma2 => convert::linearize_tanhgamma2_f32(signal.clamp(0., 1. - f32::EPSILON)),
             Encoding::Srgb => legacy::srgb_eotf(signal.clamp(0., 1.)),
             Encoding::Bt1886 => transfer::bt1886_light(signal),
             Encoding::AdobeRgb => legacy::adobe_rgb_eotf(signal.clamp(0., 1.)),
@@ -179,6 +180,7 @@ impl Encoding {
         let bits = bits.clamp(1, 31);
         match self {
             Encoding::Gamma2Tanh => crate::colour::convert::linearize_gamma2tanh_bits_f32(code, bits),
+            Encoding::TanhGamma2 => crate::colour::convert::linearize_tanhgamma2_bits_f32(code, bits),
             e if e.is_vsf() => e.light_f32(code as f32 / (1u32 << bits) as f32),
             e => e.light_f32(code as f32 / ((1u32 << bits) - 1) as f32),
         }
@@ -1448,6 +1450,16 @@ mod tests {
         assert!(white[0] < 65535. / 9.);
         let diffuse = counts[2] as f32 / white[0];
         assert!((diffuse - 1.).abs() < 0.02, "code 194 is diffuse white: {diffuse}");
+    }
+
+    /// `tg2` is the short spelling of `tanhgamma2`: both read as the same encoding, writers emit `tg2`, and it is one of VSF's own.
+    #[test]
+    fn tg2_reads_as_tanhgamma2() {
+        assert_eq!(Encoding::parse("tg2").unwrap(), Encoding::TanhGamma2);
+        assert_eq!(Encoding::parse("tanhgamma2").unwrap(), Encoding::TanhGamma2);
+        assert_eq!(Encoding::TanhGamma2.as_str(), "tg2");
+        assert!(Encoding::TanhGamma2.is_vsf());
+        assert!(Encoding::parse("t2g").is_err());
     }
 
     /// `g2t` is the short spelling of `gamma2tanh`: both read as the same encoding, and writers emit `g2t`.
