@@ -5,7 +5,7 @@
 //! Nothing points into a string by position and no text carries markup: the words are words, and the structure is sections and fields the schema checks ([`crate::schema::official::page_schema`]).
 //!
 //! Depths count from 0 and are absent where they do not apply: a block with no `indent` is in no list, one with `indent` 0 is in a list at its outermost level.
-//! A numbered item stores no number; the reader counts, so reordering leaves no stale digit behind.
+//! A numbered item stores no number of its own; the reader counts on from the number the list's first item says it began at, so reordering leaves no stale digit behind.
 //!
 //! A reader that meets a block of a name it does not know keeps it ([`Kind::Other`]) and shows its runs as a paragraph, so a kind added later breaks no older reader.
 //! Foreign documents come in one way only (`markdown` feature, [`from_markdown`]); nothing here writes a foreign format.
@@ -67,7 +67,8 @@ pub enum Kind {
     /// A list item with a bullet.
     Bullet,
     /// A list item the reader numbers by counting.
-    Numbered,
+    /// `first` is on the item that opens a list and says the number its writer began at, so "see step 3" still points where it did; the items after it carry none.
+    Numbered { first: Option<usize> },
     /// A list item with a box, ticked or not.
     Task { done: bool },
     /// Literal text set in a fixed pitch, its one run holding every line; `lang` is what the writer called its language.
@@ -89,7 +90,7 @@ impl Kind {
             Kind::Paragraph => "paragraph",
             Kind::Heading { .. } => "heading",
             Kind::Bullet => "bullet",
-            Kind::Numbered => "numbered",
+            Kind::Numbered { .. } => "numbered",
             Kind::Task { .. } => "task",
             Kind::Code { .. } => "code",
             Kind::Rule => "rule",
@@ -149,6 +150,7 @@ fn block_section(block: &Block) -> VsfSection {
     }
     match &block.kind {
         Kind::Heading { level } => sec.add_field("level", VsfType::u(*level, false)),
+        Kind::Numbered { first: Some(first) } => sec.add_field("first", VsfType::u(*first, false)),
         Kind::Task { done } => sec.add_field("done", VsfType::u0(*done)),
         Kind::Code { lang: Some(lang) } => sec.add_field("lang", VsfType::x(lang.clone())),
         Kind::Row { head, cells } => {
@@ -170,7 +172,7 @@ fn block_section(block: &Block) -> VsfSection {
             sec.add_field("blob", VsfType::hb(blob.to_vec()));
             sec.add_field("alt", VsfType::x(alt.clone()));
         }
-        Kind::Paragraph | Kind::Bullet | Kind::Numbered | Kind::Code { lang: None } | Kind::Rule | Kind::Other(_) => {}
+        Kind::Paragraph | Kind::Bullet | Kind::Numbered { first: None } | Kind::Code { lang: None } | Kind::Rule | Kind::Other(_) => {}
     }
     for run in &block.runs {
         sec.add_nested_section(run_section(run));
@@ -228,7 +230,7 @@ fn block_of(name: &str, sec: &VsfSection) -> Result<Block, String> {
         "paragraph" => Kind::Paragraph,
         "heading" => Kind::Heading { level: count(sec, "level")?.ok_or("page: a heading with no level")? },
         "bullet" => Kind::Bullet,
-        "numbered" => Kind::Numbered,
+        "numbered" => Kind::Numbered { first: count(sec, "first")? },
         "task" => Kind::Task { done: flag(sec, "done")? },
         "code" => Kind::Code { lang: text(sec, "lang")? },
         "rule" => Kind::Rule,
@@ -313,7 +315,7 @@ mod tests {
                 Block::new(Kind::Heading { level: 0 }, vec![Run::plain("Title")]),
                 Block::new(Kind::Paragraph, vec![Run::plain("plain "), Run { text: "both".into(), style: EMPHASIS | STRONG, link: None }, Run { text: "there".into(), style: 0, link: Some("https://example.org/a".into()) }]),
                 Block { kind: Kind::Task { done: true }, indent: Some(0), quote: None, runs: vec![Run::plain("done")] },
-                Block { kind: Kind::Numbered, indent: Some(1), quote: Some(0), runs: vec![Run::plain("deep")] },
+                Block { kind: Kind::Numbered { first: Some(4) }, indent: Some(1), quote: Some(0), runs: vec![Run::plain("deep")] },
                 Block::new(Kind::Code { lang: Some("rust".into()) }, vec![Run::plain("let a = 1 << 3;\n")]),
                 Block::new(Kind::Rule, Vec::new()),
                 Block::new(Kind::Row { head: true, cells: vec![Cell { align: Some(ALIGN_END), runs: vec![Run::plain("n")] }, Cell::default()] }, Vec::new()),

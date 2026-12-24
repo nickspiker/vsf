@@ -32,7 +32,7 @@ pub fn page_schema() -> SectionSchema {
         .nested(block("paragraph"))
         .nested(block("heading").field("level", TypeConstraint::AnyUnsigned))
         .nested(block("bullet"))
-        .nested(block("numbered"))
+        .nested(block("numbered").field("first", TypeConstraint::AnyUnsigned))
         .nested(block("task").field("done", TypeConstraint::Flag))
         .nested(block("code").field("lang", TypeConstraint::Utf8Text))
         .nested(block("rule"))

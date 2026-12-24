@@ -26,7 +26,8 @@ struct Reader<F: FnMut(&str) -> Option<[u8; 32]>> {
     head: bool,
     /// How many quotes are open, and how many lists.
     quotes: usize,
-    lists: Vec<bool>,
+    /// Each open list: the number it began at when it is numbered, and whether its first item is still to come.
+    lists: Vec<(Option<u64>, bool)>,
     /// How many of each inline style are open: a style inside itself is still that style.
     emphasis: usize,
     strong: usize,
@@ -87,7 +88,7 @@ impl<F: FnMut(&str) -> Option<[u8; 32]>> Reader<F> {
             Event::Start(tag) => match tag {
                 Tag::Paragraph => {
                     // A loose list wraps its item's words in a paragraph: the item's own block takes them while it is still empty.
-                    let item_waits = self.open.as_ref().is_some_and(|b| matches!(b.kind, Kind::Bullet | Kind::Numbered | Kind::Task { .. }) && b.runs.is_empty());
+                    let item_waits = self.open.as_ref().is_some_and(|b| matches!(b.kind, Kind::Bullet | Kind::Numbered { .. } | Kind::Task { .. }) && b.runs.is_empty());
                     if !item_waits {
                         self.start(Kind::Paragraph);
                     }
@@ -116,12 +117,19 @@ impl<F: FnMut(&str) -> Option<[u8; 32]>> Reader<F> {
                 }
                 Tag::List(first) => {
                     self.close();
-                    self.lists.push(first.is_some());
+                    self.lists.push((first, true));
                 }
                 Tag::Item => {
                     // The parser opens an item only inside a list; were one ever to arrive outside, it reads as a bullet.
-                    let numbered = self.lists.last().copied().unwrap_or(false);
-                    self.start(if numbered { Kind::Numbered } else { Kind::Bullet });
+                    let kind = match self.lists.last_mut() {
+                        Some((Some(first), opens)) => {
+                            // The number rides the list's first item only.
+                            let first = core::mem::take(opens).then_some(*first as usize);
+                            Kind::Numbered { first }
+                        }
+                        _ => Kind::Bullet,
+                    };
+                    self.start(kind);
                 }
                 Tag::Table(aligns) => {
                     self.close();
@@ -282,6 +290,7 @@ mod tests {
         assert_eq!(kinds(&page), ["bullet", "numbered", "task", "task", "paragraph"]);
         assert_eq!(page.blocks[0].indent, Some(0));
         assert_eq!(page.blocks[1].indent, Some(1));
+        assert_eq!(page.blocks[1].kind, Kind::Numbered { first: Some(1) });
         assert_eq!(page.blocks[2].kind, Kind::Task { done: true });
         assert_eq!(page.blocks[3].kind, Kind::Task { done: false });
         assert_eq!((page.blocks[4].quote, page.blocks[4].indent), (Some(0), None));
