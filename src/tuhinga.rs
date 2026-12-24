@@ -1,8 +1,9 @@
-//! A page: words with structure, VSF's own form of a written document (owner, 2026-12-24).
+//! A tuhinga (Māori: a piece of writing): words with structure, VSF's own form of a written document (owner, 2026-12-24).
+//! It has no sheet and no edges: it is one continuous run of blocks that folds to whatever it is shown on, which is why it is not called a page.
 //!
-//! A page is an ordered run of blocks, and a block's kind is the NAME of its section: `paragraph`, `heading`, `bullet`, `numbered`, `task`, `code`, `rule`, `row`, `image`.
+//! A tuhinga is an ordered run of blocks, and a block's kind is the NAME of its section: `paragraph`, `heading`, `bullet`, `numbered`, `task`, `code`, `rule`, `row`, `image`.
 //! A block holds its words as an ordered run of `run` sections, each a piece of text (`x`) with its style and, when it is a link, its address.
-//! Nothing points into a string by position and no text carries markup: the words are words, and the structure is sections and fields the schema checks ([`crate::schema::official::page_schema`]).
+//! Nothing points into a string by position and no text carries markup: the words are words, and the structure is sections and fields the schema checks ([`crate::schema::official::tuhinga_schema`]).
 //!
 //! Depths count from 0 and are absent where they do not apply: a block with no `indent` is in no list, one with `indent` 0 is in a list at its outermost level.
 //! A numbered item stores no number of its own; the reader counts on from the number the list's first item says it began at, so reordering leaves no stale digit behind.
@@ -13,8 +14,8 @@
 use crate::prelude::*;
 use crate::{VsfSection, VsfType};
 
-/// The name of a page's section, the primary section of its file.
-pub const SECTION: &str = "page";
+/// The name of a tuhinga's section, the primary section of its file.
+pub const SECTION: &str = "tuhinga";
 
 /// The run is emphasised (set in italics by a reader that has them).
 pub const EMPHASIS: u8 = 1 << 0;
@@ -62,7 +63,7 @@ pub struct Cell {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
     Paragraph,
-    /// A heading; `level` 0 is the page's largest.
+    /// A heading; `level` 0 is the tuhinga's largest.
     Heading { level: usize },
     /// A list item with a bullet.
     Bullet,
@@ -73,11 +74,11 @@ pub enum Kind {
     Task { done: bool },
     /// Literal text set in a fixed pitch, its one run holding every line; `lang` is what the writer called its language.
     Code { lang: Option<String> },
-    /// A line across the page.
+    /// A line across the tuhinga.
     Rule,
     /// One row of a table; consecutive rows are one table, and `head` marks its heading row.
     Row { head: bool, cells: Vec<Cell> },
-    /// A picture held beside the page as a blob of this BLAKE3 hash; `alt` says what it shows.
+    /// A picture held beside the tuhinga as a blob of this BLAKE3 hash; `alt` says what it shows.
     Image { blob: [u8; 32], alt: String },
     /// A block of a name this reader does not know, kept with its runs.
     Other(String),
@@ -101,7 +102,7 @@ impl Kind {
     }
 }
 
-/// One block of a page.
+/// One block of a tuhinga.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     pub kind: Kind,
@@ -120,10 +121,10 @@ impl Block {
     }
 }
 
-/// A page.
+/// A tuhinga.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub struct Page {
-    /// The BLAKE3 hash of the foreign file this page was made from, when it was.
+pub struct Tuhinga {
+    /// The BLAKE3 hash of the foreign file this tuhinga was made from, when it was.
     pub source: Option<[u8; 32]>,
     pub blocks: Vec<Block>,
 }
@@ -189,7 +190,7 @@ fn first<'a>(sec: &'a VsfSection, name: &str) -> Option<&'a VsfType> {
 fn count(sec: &VsfSection, name: &str) -> Result<Option<usize>, String> {
     match first(sec, name) {
         None => Ok(None),
-        Some(v) => v.as_usize().map(Some).ok_or_else(|| format!("page: {}'s {name} is not a count", sec.name)),
+        Some(v) => v.as_usize().map(Some).ok_or_else(|| format!("tuhinga: {}'s {name} is not a count", sec.name)),
     }
 }
 
@@ -198,7 +199,7 @@ fn flag(sec: &VsfSection, name: &str) -> Result<bool, String> {
     match first(sec, name) {
         None => Ok(false),
         Some(VsfType::u0(b)) => Ok(*b),
-        Some(_) => Err(format!("page: {}'s {name} is not a flag", sec.name)),
+        Some(_) => Err(format!("tuhinga: {}'s {name} is not a flag", sec.name)),
     }
 }
 
@@ -207,7 +208,7 @@ fn text(sec: &VsfSection, name: &str) -> Result<Option<String>, String> {
     match first(sec, name) {
         None => Ok(None),
         Some(VsfType::x(s)) => Ok(Some(s.clone())),
-        Some(_) => Err(format!("page: {}'s {name} is not text", sec.name)),
+        Some(_) => Err(format!("tuhinga: {}'s {name} is not text", sec.name)),
     }
 }
 
@@ -217,10 +218,10 @@ fn runs_of(sec: &VsfSection) -> Result<Vec<Run>, String> {
             let link = match first(r, "link") {
                 None => None,
                 Some(VsfType::nu(s)) => Some(s.clone()),
-                Some(_) => return Err("page: a run's link is not an address".to_string()),
+                Some(_) => return Err("tuhinga: a run's link is not an address".to_string()),
             };
             // A style bit this reader does not know is dropped by the cast: the run still reads, set as the bits it does know say.
-            Ok(Run { text: text(r, "text")?.ok_or("page: a run with no text")?, style: count(r, "style")?.unwrap_or(0) as u8, link })
+            Ok(Run { text: text(r, "text")?.ok_or("tuhinga: a run with no text")?, style: count(r, "style")?.unwrap_or(0) as u8, link })
         })
         .collect()
 }
@@ -228,7 +229,7 @@ fn runs_of(sec: &VsfSection) -> Result<Vec<Run>, String> {
 fn block_of(name: &str, sec: &VsfSection) -> Result<Block, String> {
     let kind = match name {
         "paragraph" => Kind::Paragraph,
-        "heading" => Kind::Heading { level: count(sec, "level")?.ok_or("page: a heading with no level")? },
+        "heading" => Kind::Heading { level: count(sec, "level")?.ok_or("tuhinga: a heading with no level")? },
         "bullet" => Kind::Bullet,
         "numbered" => Kind::Numbered { first: count(sec, "first")? },
         "task" => Kind::Task { done: flag(sec, "done")? },
@@ -241,8 +242,8 @@ fn block_of(name: &str, sec: &VsfSection) -> Result<Block, String> {
         "image" => {
             let blob = match first(sec, "blob") {
                 // WHY try_from: the hash is read from a file, and one of another length names no blob.
-                Some(VsfType::hb(b)) => <[u8; 32]>::try_from(b.as_slice()).map_err(|_| "page: an image's blob is not a 32-byte hash".to_string())?,
-                _ => return Err("page: an image with no blob".to_string()),
+                Some(VsfType::hb(b)) => <[u8; 32]>::try_from(b.as_slice()).map_err(|_| "tuhinga: an image's blob is not a 32-byte hash".to_string())?,
+                _ => return Err("tuhinga: an image with no blob".to_string()),
             };
             Kind::Image { blob, alt: text(sec, "alt")?.unwrap_or_default() }
         }
@@ -251,8 +252,8 @@ fn block_of(name: &str, sec: &VsfSection) -> Result<Block, String> {
     Ok(Block { kind, indent: count(sec, "indent")?, quote: count(sec, "quote")?, runs: runs_of(sec)? })
 }
 
-impl Page {
-    /// The page as its section, checked against [`crate::schema::official::page_schema`].
+impl Tuhinga {
+    /// The tuhinga as its section, checked against [`crate::schema::official::tuhinga_schema`].
     /// A block of a kind this build does not know ([`Kind::Other`]) is refused: a writer writes only what its schema declares.
     pub fn to_section(&self) -> Result<VsfSection, String> {
         let mut sec = VsfSection::new(SECTION);
@@ -262,39 +263,39 @@ impl Page {
         for block in &self.blocks {
             sec.add_nested_section(block_section(block));
         }
-        crate::schema::official::page_schema().check(&sec, true).map_err(|e| format!("page: {e}"))?;
+        crate::schema::official::tuhinga_schema().check(&sec, true).map_err(|e| format!("tuhinga: {e}"))?;
         Ok(sec)
     }
 
-    /// The page as a complete VSF file made at `when` (Eagle Time oscillations).
+    /// The tuhinga as a complete VSF file made at `when` (Eagle Time oscillations).
     pub fn to_vsf_bytes(&self, when: i64) -> Result<Vec<u8>, String> {
-        crate::VsfBuilder::new().creation_time_oscillations(when).add_section_direct(self.to_section()?).build().map_err(|e| format!("page to_vsf: {e}"))
+        crate::VsfBuilder::new().creation_time_oscillations(when).add_section_direct(self.to_section()?).build().map_err(|e| format!("tuhinga to_vsf: {e}"))
     }
 
-    /// Read a page from its section: every block in the order it was written, each field by its type marker.
+    /// Read a tuhinga from its section: every block in the order it was written, each field by its type marker.
     /// A field of a name this reader does not know is passed over; a block of a name it does not know is kept as [`Kind::Other`].
     pub fn from_section(sec: &VsfSection) -> Result<Self, String> {
         if sec.name != SECTION {
-            return Err("not a page".to_string());
+            return Err("not a tuhinga".to_string());
         }
-        let mut page = Page::default();
+        let mut tuhinga = Tuhinga::default();
         for field in &sec.fields {
             for value in &field.values {
                 match value {
-                    VsfType::section(block) => page.blocks.push(block_of(&field.name, block)?),
+                    VsfType::section(block) => tuhinga.blocks.push(block_of(&field.name, block)?),
                     // WHY try_from: the hash is read from a file, and one of another length names no source.
-                    VsfType::hb(b) if field.name == "source" => page.source = Some(<[u8; 32]>::try_from(b.as_slice()).map_err(|_| "page: the source is not a 32-byte hash".to_string())?),
+                    VsfType::hb(b) if field.name == "source" => tuhinga.source = Some(<[u8; 32]>::try_from(b.as_slice()).map_err(|_| "tuhinga: the source is not a 32-byte hash".to_string())?),
                     _ => {}
                 }
             }
         }
-        Ok(page)
+        Ok(tuhinga)
     }
 
-    /// Read a page back from [`Page::to_vsf_bytes`]'s form: the file must verify (its provenance and rolling hash) before a field is read.
+    /// Read a tuhinga back from [`Tuhinga::to_vsf_bytes`]'s form: the file must verify (its provenance and rolling hash) before a field is read.
     pub fn from_vsf_bytes(bytes: &[u8]) -> Result<Self, String> {
-        let (header, end) = crate::verification::read_verified(bytes, None).map_err(|e| format!("page verification: {e}"))?;
-        let sec = header.primary_section(bytes, end).map_err(|e| format!("page section: {e}"))?;
+        let (header, end) = crate::verification::read_verified(bytes, None).map_err(|e| format!("tuhinga verification: {e}"))?;
+        let sec = header.primary_section(bytes, end).map_err(|e| format!("tuhinga section: {e}"))?;
         Self::from_section(&sec)
     }
 }
@@ -308,8 +309,8 @@ pub use markdown::from_markdown;
 mod tests {
     use super::*;
 
-    fn sample() -> Page {
-        Page {
+    fn sample() -> Tuhinga {
+        Tuhinga {
             source: Some([7; 32]),
             blocks: vec![
                 Block::new(Kind::Heading { level: 0 }, vec![Run::plain("Title")]),
@@ -324,12 +325,12 @@ mod tests {
         }
     }
 
-    /// A page reads back as it was written, block for block in order.
+    /// A tuhinga reads back as it was written, block for block in order.
     #[test]
-    fn a_page_round_trips() {
-        let page = sample();
-        let bytes = page.to_vsf_bytes(1).unwrap();
-        assert_eq!(Page::from_vsf_bytes(&bytes).unwrap(), page);
+    fn a_tuhinga_round_trips() {
+        let tuhinga = sample();
+        let bytes = tuhinga.to_vsf_bytes(1).unwrap();
+        assert_eq!(Tuhinga::from_vsf_bytes(&bytes).unwrap(), tuhinga);
     }
 
     /// The kind is the section's name: the blocks of the written section are named as their kinds are, in order.
@@ -349,9 +350,9 @@ mod tests {
         later.add_field("tone", VsfType::u(3, false));
         later.add_nested_section(run_section(&Run::plain("kept")));
         sec.add_nested_section(later);
-        let page = Page::from_section(&sec).unwrap();
-        assert_eq!(page.blocks[1], Block::new(Kind::Other("aside".into()), vec![Run::plain("kept")]));
-        assert!(page.to_section().is_err());
+        let tuhinga = Tuhinga::from_section(&sec).unwrap();
+        assert_eq!(tuhinga.blocks[1], Block::new(Kind::Other("aside".into()), vec![Run::plain("kept")]));
+        assert!(tuhinga.to_section().is_err());
     }
 
     /// A field of the wrong type is an error, never a guess.
@@ -361,6 +362,6 @@ mod tests {
         let mut heading = VsfSection::new("heading");
         heading.add_field("level", VsfType::x("two".into()));
         sec.add_nested_section(heading);
-        assert!(Page::from_section(&sec).is_err());
+        assert!(Tuhinga::from_section(&sec).is_err());
     }
 }

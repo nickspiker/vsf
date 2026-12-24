@@ -1,10 +1,10 @@
-//! Markdown read into a page (`markdown` feature). One way only: a foreign document comes in, and nothing here writes one.
+//! Markdown read into a tuhinga (`markdown` feature). One way only: a foreign document comes in, and nothing here writes one.
 //!
-//! The parser (pulldown-cmark) hands the document over as a run of events; each is turned into the page's own blocks and runs as it passes, and no tree is built.
+//! The parser (pulldown-cmark) hands the document over as a run of events; each is turned into the tuhinga's own blocks and runs as it passes, and no tree is built.
 //! Raw HTML is never interpreted: it is kept as the literal characters it was, in a code run.
-//! A picture is a block only when the caller holds its bytes (`blob` answers with the hash); any other is a link to its address, so reading a page never reaches the network.
+//! A picture is a block only when the caller holds its bytes (`blob` answers with the hash); any other is a link to its address, so reading a tuhinga never reaches the network.
 
-use super::{Block, Cell, Kind, Page, Run, ALIGN_CENTRE, ALIGN_END, ALIGN_START, CODE, EMPHASIS, STRIKE, STRONG};
+use super::{Block, Cell, Kind, Tuhinga, Run, ALIGN_CENTRE, ALIGN_END, ALIGN_START, CODE, EMPHASIS, STRIKE, STRONG};
 use crate::prelude::*;
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
@@ -16,7 +16,7 @@ struct Picture {
 
 struct Reader<F: FnMut(&str) -> Option<[u8; 32]>> {
     blob: F,
-    page: Page,
+    tuhinga: Tuhinga,
     /// The block being filled.
     open: Option<Block>,
     /// The cell being filled, and the cells of its row so far.
@@ -47,11 +47,11 @@ impl<F: FnMut(&str) -> Option<[u8; 32]>> Reader<F> {
         Block { kind, indent: (!self.lists.is_empty()).then(|| self.lists.len() - 1), quote: (self.quotes > 0).then(|| self.quotes - 1), runs: Vec::new() }
     }
 
-    /// End the open block: it joins the page unless it is a paragraph that gathered no words.
+    /// End the open block: it joins the tuhinga unless it is a paragraph that gathered no words.
     fn close(&mut self) {
         if let Some(block) = self.open.take() {
             if !(block.kind == Kind::Paragraph && block.runs.is_empty()) {
-                self.page.blocks.push(block);
+                self.tuhinga.blocks.push(block);
             }
         }
     }
@@ -179,7 +179,7 @@ impl<F: FnMut(&str) -> Option<[u8; 32]>> Reader<F> {
                 TagEnd::TableHead | TagEnd::TableRow => {
                     let cells = core::mem::take(&mut self.cells);
                     let row = self.block(Kind::Row { head: self.head, cells });
-                    self.page.blocks.push(row);
+                    self.tuhinga.blocks.push(row);
                 }
                 TagEnd::Emphasis => self.emphasis -= 1,
                 TagEnd::Strong => self.strong -= 1,
@@ -190,12 +190,12 @@ impl<F: FnMut(&str) -> Option<[u8; 32]>> Reader<F> {
                 TagEnd::Image => {
                     let Some(picture) = self.pictures.pop() else { return };
                     match (self.blob)(&picture.dest) {
-                        // Held beside the page: a block of its own, and the words round it carry on in a block like the one it broke.
+                        // Held beside the tuhinga: a block of its own, and the words round it carry on in a block like the one it broke.
                         Some(blob) if self.cell.is_none() && self.pictures.is_empty() => {
                             let carried = self.open.as_ref().map(|b| b.kind.clone());
                             self.close();
                             let image = self.block(Kind::Image { blob, alt: picture.alt });
-                            self.page.blocks.push(image);
+                            self.tuhinga.blocks.push(image);
                             if carried.is_some() {
                                 self.open = Some(self.block(Kind::Paragraph));
                             }
@@ -220,7 +220,7 @@ impl<F: FnMut(&str) -> Option<[u8; 32]>> Reader<F> {
             Event::Rule => {
                 self.close();
                 let rule = self.block(Kind::Rule);
-                self.page.blocks.push(rule);
+                self.tuhinga.blocks.push(rule);
             }
             Event::TaskListMarker(done) => {
                 if let Some(block) = &mut self.open {
@@ -232,13 +232,13 @@ impl<F: FnMut(&str) -> Option<[u8; 32]>> Reader<F> {
     }
 }
 
-/// Read a Markdown document into a page.
+/// Read a Markdown document into a tuhinga.
 /// `blob` is asked for each picture's address and answers with the BLAKE3 hash of its bytes where the caller holds them (a file attached beside the document); a picture it does not hold becomes a link.
-/// The page's `source` is left unset: the caller, who has the document's bytes, sets it.
-pub fn from_markdown(text: &str, blob: impl FnMut(&str) -> Option<[u8; 32]>) -> Page {
+/// The tuhinga's `source` is left unset: the caller, who has the document's bytes, sets it.
+pub fn from_markdown(text: &str, blob: impl FnMut(&str) -> Option<[u8; 32]>) -> Tuhinga {
     let mut reader = Reader {
         blob,
-        page: Page::default(),
+        tuhinga: Tuhinga::default(),
         open: None,
         cell: None,
         cells: Vec::new(),
@@ -256,24 +256,24 @@ pub fn from_markdown(text: &str, blob: impl FnMut(&str) -> Option<[u8; 32]>) -> 
         reader.event(event);
     }
     reader.close();
-    reader.page
+    reader.tuhinga
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn kinds(page: &Page) -> Vec<&str> {
-        page.blocks.iter().map(|b| b.kind.name()).collect()
+    fn kinds(tuhinga: &Tuhinga) -> Vec<&str> {
+        tuhinga.blocks.iter().map(|b| b.kind.name()).collect()
     }
 
     /// Headings, paragraphs and inline styles become blocks and runs, the words free of every marker.
     #[test]
     fn words_and_styles() {
-        let page = from_markdown("# Title\n\nplain *soft* **hard** `lit` ~~gone~~ [there](https://example.org)\n", |_| None);
-        assert_eq!(kinds(&page), ["heading", "paragraph"]);
-        assert_eq!(page.blocks[0].kind, Kind::Heading { level: 0 });
-        let runs = &page.blocks[1].runs;
+        let tuhinga = from_markdown("# Title\n\nplain *soft* **hard** `lit` ~~gone~~ [there](https://example.org)\n", |_| None);
+        assert_eq!(kinds(&tuhinga), ["heading", "paragraph"]);
+        assert_eq!(tuhinga.blocks[0].kind, Kind::Heading { level: 0 });
+        let runs = &tuhinga.blocks[1].runs;
         let find = |text: &str| runs.iter().find(|r| r.text == text).unwrap_or_else(|| panic!("no run {text:?} in {runs:?}"));
         assert_eq!(find("soft").style, EMPHASIS);
         assert_eq!(find("hard").style, STRONG);
@@ -286,35 +286,35 @@ mod tests {
     /// Lists keep their kind and depth, tasks their tick, and a quote its depth; depths count from 0.
     #[test]
     fn lists_tasks_and_quotes() {
-        let page = from_markdown("- one\n  1. inner\n- [x] done\n- [ ] open\n\n> said\n", |_| None);
-        assert_eq!(kinds(&page), ["bullet", "numbered", "task", "task", "paragraph"]);
-        assert_eq!(page.blocks[0].indent, Some(0));
-        assert_eq!(page.blocks[1].indent, Some(1));
-        assert_eq!(page.blocks[1].kind, Kind::Numbered { first: Some(1) });
-        assert_eq!(page.blocks[2].kind, Kind::Task { done: true });
-        assert_eq!(page.blocks[3].kind, Kind::Task { done: false });
-        assert_eq!((page.blocks[4].quote, page.blocks[4].indent), (Some(0), None));
+        let tuhinga = from_markdown("- one\n  1. inner\n- [x] done\n- [ ] open\n\n> said\n", |_| None);
+        assert_eq!(kinds(&tuhinga), ["bullet", "numbered", "task", "task", "paragraph"]);
+        assert_eq!(tuhinga.blocks[0].indent, Some(0));
+        assert_eq!(tuhinga.blocks[1].indent, Some(1));
+        assert_eq!(tuhinga.blocks[1].kind, Kind::Numbered { first: Some(1) });
+        assert_eq!(tuhinga.blocks[2].kind, Kind::Task { done: true });
+        assert_eq!(tuhinga.blocks[3].kind, Kind::Task { done: false });
+        assert_eq!((tuhinga.blocks[4].quote, tuhinga.blocks[4].indent), (Some(0), None));
     }
 
     /// A loose list's items hold their own words, with no empty item before a paragraph.
     #[test]
     fn a_loose_list_keeps_its_items() {
-        let page = from_markdown("- one\n\n- two\n", |_| None);
-        assert_eq!(kinds(&page), ["bullet", "bullet"]);
-        assert_eq!(page.blocks[1].runs, [Run::plain("two")]);
+        let tuhinga = from_markdown("- one\n\n- two\n", |_| None);
+        assert_eq!(kinds(&tuhinga), ["bullet", "bullet"]);
+        assert_eq!(tuhinga.blocks[1].runs, [Run::plain("two")]);
     }
 
     /// A code block is one run of literal lines with its language; a rule and a table's rows are blocks of their own.
     #[test]
     fn code_rule_and_table() {
-        let page = from_markdown("```rust\nlet a = 1;\nlet b = 2;\n```\n\n---\n\n| a | b |\n|:--|--:|\n| 1 | 2 |\n", |_| None);
-        assert_eq!(kinds(&page), ["code", "rule", "row", "row"]);
-        assert_eq!(page.blocks[0].kind, Kind::Code { lang: Some("rust".into()) });
-        assert_eq!(page.blocks[0].runs, [Run::plain("let a = 1;\nlet b = 2;\n")]);
-        let Kind::Row { head, cells } = &page.blocks[2].kind else { panic!("not a row") };
+        let tuhinga = from_markdown("```rust\nlet a = 1;\nlet b = 2;\n```\n\n---\n\n| a | b |\n|:--|--:|\n| 1 | 2 |\n", |_| None);
+        assert_eq!(kinds(&tuhinga), ["code", "rule", "row", "row"]);
+        assert_eq!(tuhinga.blocks[0].kind, Kind::Code { lang: Some("rust".into()) });
+        assert_eq!(tuhinga.blocks[0].runs, [Run::plain("let a = 1;\nlet b = 2;\n")]);
+        let Kind::Row { head, cells } = &tuhinga.blocks[2].kind else { panic!("not a row") };
         assert!(*head);
         assert_eq!((cells[0].align, cells[1].align), (Some(ALIGN_START), Some(ALIGN_END)));
-        let Kind::Row { head, cells } = &page.blocks[3].kind else { panic!("not a row") };
+        let Kind::Row { head, cells } = &tuhinga.blocks[3].kind else { panic!("not a row") };
         assert!(!*head);
         assert_eq!(cells[1].runs, [Run::plain("2")]);
     }
@@ -322,19 +322,19 @@ mod tests {
     /// A picture the caller holds is a block; one it does not is a link, and raw HTML stays literal.
     #[test]
     fn pictures_and_html() {
-        let page = from_markdown("![a tree](tree.png) and ![far](https://example.org/x.png)\n\n<b>raw</b>\n", |dest| (dest == "tree.png").then_some([3; 32]));
-        assert_eq!(page.blocks[0].kind, Kind::Image { blob: [3; 32], alt: "a tree".into() });
-        let far = page.blocks[1].runs.iter().find(|r| r.text == "far").expect("the far picture's words");
+        let tuhinga = from_markdown("![a tree](tree.png) and ![far](https://example.org/x.png)\n\n<b>raw</b>\n", |dest| (dest == "tree.png").then_some([3; 32]));
+        assert_eq!(tuhinga.blocks[0].kind, Kind::Image { blob: [3; 32], alt: "a tree".into() });
+        let far = tuhinga.blocks[1].runs.iter().find(|r| r.text == "far").expect("the far picture's words");
         assert_eq!(far.link.as_deref(), Some("https://example.org/x.png"));
-        assert!(page.blocks.iter().flat_map(|b| &b.runs).any(|r| r.style == CODE && r.text.contains("<b>")));
+        assert!(tuhinga.blocks.iter().flat_map(|b| &b.runs).any(|r| r.style == CODE && r.text.contains("<b>")));
     }
 
-    /// What was read writes as a page and reads back the same.
+    /// What was read writes as a tuhinga and reads back the same.
     #[cfg(feature = "text-encode")]
     #[test]
     fn a_read_document_round_trips() {
-        let page = from_markdown("# T\n\n- [x] a *b*\n\n| c |\n|---|\n| d |\n", |_| None);
-        let bytes = page.to_vsf_bytes(1).unwrap();
-        assert_eq!(Page::from_vsf_bytes(&bytes).unwrap(), page);
+        let tuhinga = from_markdown("# T\n\n- [x] a *b*\n\n| c |\n|---|\n| d |\n", |_| None);
+        let bytes = tuhinga.to_vsf_bytes(1).unwrap();
+        assert_eq!(Tuhinga::from_vsf_bytes(&bytes).unwrap(), tuhinga);
     }
 }

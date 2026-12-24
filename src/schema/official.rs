@@ -21,12 +21,12 @@ pub fn image_schema() -> SectionSchema {
         .field("aperture", TypeConstraint::AnyFloat) // f-number
 }
 
-/// A page: words with structure (`crate::page`, owner 2026-12-24). A block's kind is its section's name, its words are `run` sections in order, and every block may say how deep in lists and quotes it sits.
-pub fn page_schema() -> SectionSchema {
+/// A tuhinga: words with structure (`crate::tuhinga`, owner 2026-12-24). A block's kind is its section's name, its words are `run` sections in order, and every block may say how deep in lists and quotes it sits.
+pub fn tuhinga_schema() -> SectionSchema {
     let run = SectionSchema::new("run").field("text", TypeConstraint::Utf8Text).field("style", TypeConstraint::AnyUnsigned).field("link", TypeConstraint::Url);
     let cell = SectionSchema::new("cell").field("align", TypeConstraint::AnyUnsigned).nested(run.clone());
     let block = |name: &str| SectionSchema::new(name).field("indent", TypeConstraint::AnyUnsigned).field("quote", TypeConstraint::AnyUnsigned).nested(run.clone());
-    SectionSchema::new("page")
+    SectionSchema::new("tuhinga")
         .description("Words with structure: headings, paragraphs, lists, code, tables and pictures")
         .field("source", TypeConstraint::Blake3Rolling)
         .nested(block("paragraph"))
@@ -215,7 +215,7 @@ pub fn register_official_schemas(registry: &super::registry::SchemaRegistry) {
     registry.register(provenance_schema());
     registry.register(colour_profile_schema());
     registry.register(view_transform_schema());
-    registry.register(page_schema());
+    registry.register(tuhinga_schema());
 }
 
 #[cfg(test)]
