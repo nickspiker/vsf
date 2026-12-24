@@ -50,6 +50,7 @@ path = "src/bin/vsfimg.rs"
 required-features = ["image-tools"]
 
 [dependencies]
+pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 bitvec = { version = "1.0.1", default-features = false, features = ["alloc"] }
 chrono = { version = "0.4.38", default-features = false, features = ["alloc"] }
 num-complex = { version = "0.4.5", default-features = false }
@@ -169,6 +170,8 @@ x-latin = ["dep:unicode-normalization"]
 x-lang16 = ["dep:unicode-normalization"]
 # x-full: every Unicode scalar value from about 35 KB of tables (the codebook's fixed order, v11: 7.3 KB, plus the 16 KB decode window, the 8 KB low codes and the pinned keys that make it as fast as reading the codebook), plus NFC. The std path (text-encode) uses it too since 2026-12-08: until then it linked the 8.9 MB codebook and built 4.4 MB more at first decode.
 x-full = ["dep:unicode-normalization"]
+# markdown: read a Markdown document into a page (vsf::page::from_markdown). One way only: nothing writes Markdown.
+markdown = ["std", "dep:pulldown-cmark"]
 # raster: the reference rasterizer for renderable objects (vsf::raster). No extra dependencies; works without std.
 raster = []
 

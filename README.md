@@ -219,6 +219,7 @@ The other three arguments are `RawMetadata` (CFA pattern, black and white levels
 | `image-tools`, `image-decode` | the `vsfimg` converter, and the decode half on its own |
 | `av1-decode`, `av1-encode`, `av1` | AV1 planes in `vsf::visual`: read (rav1d, 8 and 10 bits), write (rav1e), or both |
 | `av1-threads`, `av1-asm` | rav1e's tiles on the rayon pool, and rav1e's assembly (aarch64 and x86-64; x86-64 needs NASM) |
+| `markdown` | `vsf::page::from_markdown`: a Markdown document read into a page (`vsf::page`, always built), one way only (pulldown-cmark) |
 | `raster` | `vsf::raster`, the reference rasterizer for `ro*` scenes, no_std |
 | `inspect` | `vsf::inspect`, the formatter behind `vsfinfo` (coloured output) |
 | `registry`, `errors-verbose` | default: the global schema registry (needs atomics), and `{:?}` of the value in decode errors |

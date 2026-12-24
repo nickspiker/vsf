@@ -452,6 +452,9 @@ pub mod raster;
 // VSF-Image v0 — spectral-first raw image container (K channels of sensor counts + per-channel spectral response + ihi provenance ingredients). Pure VSF types, no heavy deps, so it's unconditional. Consumed by opsin (viewer/converter) and chameleon.
 pub mod spectral_image;
 
+/// A page: words with structure, the form a written document takes in VSF.
+pub mod page;
+
 /// VSF visual data: tracks, spans, planes, capture, characterization, graph, view — the container for stills, video, audio, layers and provenance. See [`visual::Visual`].
 pub mod visual;
 

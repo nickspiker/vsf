@@ -120,6 +120,10 @@ pub enum TypeConstraint {
 
     /// A WiFi network's name (nw)
     Ssid,
+    /// An address (nu): where a link leads.
+    Url,
+    /// A flag (u0): true or false.
+    Flag,
 
     // === WRAPPED DATA ===
     /// Wrapped data with specific encoding byte
@@ -390,6 +394,8 @@ impl TypeConstraint {
 
             TypeConstraint::Language => matches!(value, VsfType::wl(_)),
             TypeConstraint::Ssid => matches!(value, VsfType::nw(_)),
+            TypeConstraint::Url => matches!(value, VsfType::nu(_)),
+            TypeConstraint::Flag => matches!(value, VsfType::u0(_)),
 
             TypeConstraint::Wrapped(encoding) => {
                 if let VsfType::v(enc, _) = value {
@@ -466,6 +472,8 @@ impl TypeConstraint {
             TypeConstraint::AnyColour => "any colour type".into(),
             TypeConstraint::Language => "a language (wl)".into(),
             TypeConstraint::Ssid => "a WiFi network's name (nw)".into(),
+            TypeConstraint::Url => "an address (nu)".into(),
+            TypeConstraint::Flag => "a flag (u0)".into(),
             TypeConstraint::Wrapped(enc) => format!("wrapped data (encoding {})", enc),
             TypeConstraint::AnyWrapped => "any wrapped data".into(),
             TypeConstraint::Section(schema) => format!("a nested section '{}'", schema.name),

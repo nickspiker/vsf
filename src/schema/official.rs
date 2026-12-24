@@ -21,6 +21,25 @@ pub fn image_schema() -> SectionSchema {
         .field("aperture", TypeConstraint::AnyFloat) // f-number
 }
 
+/// A page: words with structure (`crate::page`, owner 2026-12-24). A block's kind is its section's name, its words are `run` sections in order, and every block may say how deep in lists and quotes it sits.
+pub fn page_schema() -> SectionSchema {
+    let run = SectionSchema::new("run").field("text", TypeConstraint::Utf8Text).field("style", TypeConstraint::AnyUnsigned).field("link", TypeConstraint::Url);
+    let cell = SectionSchema::new("cell").field("align", TypeConstraint::AnyUnsigned).nested(run.clone());
+    let block = |name: &str| SectionSchema::new(name).field("indent", TypeConstraint::AnyUnsigned).field("quote", TypeConstraint::AnyUnsigned).nested(run.clone());
+    SectionSchema::new("page")
+        .description("Words with structure: headings, paragraphs, lists, code, tables and pictures")
+        .field("source", TypeConstraint::Blake3Rolling)
+        .nested(block("paragraph"))
+        .nested(block("heading").field("level", TypeConstraint::AnyUnsigned))
+        .nested(block("bullet"))
+        .nested(block("numbered"))
+        .nested(block("task").field("done", TypeConstraint::Flag))
+        .nested(block("code").field("lang", TypeConstraint::Utf8Text))
+        .nested(block("rule"))
+        .nested(block("row").field("head", TypeConstraint::Flag).nested(cell))
+        .nested(block("image").field("blob", TypeConstraint::Blake3Rolling).field("alt", TypeConstraint::Utf8Text))
+}
+
 /// Create camera configuration schema Settings and calibration for camera hardware
 pub fn camera_schema() -> SectionSchema {
     SectionSchema::new("camera")
@@ -196,6 +215,7 @@ pub fn register_official_schemas(registry: &super::registry::SchemaRegistry) {
     registry.register(provenance_schema());
     registry.register(colour_profile_schema());
     registry.register(view_transform_schema());
+    registry.register(page_schema());
 }
 
 #[cfg(test)]
