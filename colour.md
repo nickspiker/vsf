@@ -57,6 +57,49 @@ Illuminant E represents equal energy at all wavelengths. It is:
 
 D65 is defined by a CIE table of relative spectral power derived from measured daylight, with a correlated colour temperature of about 6504 K. The table is exact; laboratories reproduce the light itself only approximately, with filtered lamps or LED simulators. Illuminant E is defined by a constant instead, so it is written down exactly in one line, which is why VSF uses it as the reference white. No physical lamp is perfectly flat either, so both are references, not light sources.
 
+## Equal Spectra: Std n
+
+"Equal energy" names one axis. The same light is not equal in photons, and it is not equal per hertz, so a flat spectrum means nothing until the axis is named. VSF names the family of flat spectra by one integer.
+
+**Definition.** Std n is the spectrum whose spectral power per unit wavelength is proportional to λ⁻ⁿ:
+
+    P_λ(λ) ∝ λ⁻ⁿ        (W·nm⁻¹, relative)
+
+It is defined by its shape alone. When a number is wanted it is normalised to 1 at 560 nm, the CIE's convention for relative spectra: `P_λ(λ) = (560 nm / λ)ⁿ`.
+
+**Why λ.** Every change in how light is described multiplies by a power of λ:
+
+- energy to photons divides by the photon energy `hc/λ`: one power;
+- per nanometre to per log-wavelength multiplies by `dλ/d(ln λ) = λ`: one power;
+- per nanometre to per hertz multiplies by `|dλ/dν| = λ²/c`: two powers.
+
+So a spectrum flat in any of these descriptions is a Std n, and one integer says which:
+
+| n | Name | Flat in | Also flat in | VSF RGB (green = 1) | Red/blue balance of a blackbody near |
+|---|------|---------|--------------|---------------------|------|
+| 0 | **Std E** | energy per nm | (CIE Illuminant E) | 1, 1, 1 | 5620 K |
+| 1 | **Std Q** | photons per nm | energy per log-wavelength | 0.927, 1, 1.230 | 7130 K |
+| 2 | **Std H** | energy per Hz | photons per log-wavelength | 0.866, 1, 1.518 | 9910 K |
+| 3 | **Std 3** | photons per Hz | (photons per unit photon energy) | 0.819, 1, 1.882 | 17580 K |
+
+The colours are colorimetric under the Stockman & Sharpe 2000 10° fundamentals, summed over 390 to 830 nm at 1 nm, with no adaptation; the reference implementation is `colour::spectral::std_n_vsf_rgb`, and its test holds the table to these three places. The blackbody column matches only the ratio of red to blue: no blackbody has exactly these colours, so it is a guide to how blue each one looks, not a colour temperature.
+
+**Names.**
+
+- The n is an exponent, not a name, so it is written in lower case: "Std n", and Std 0 is Std E.
+- **E** is the CIE's Illuminant E, the only one of the four the CIE defines formally. It is VSF RGB's white, and stays so.
+- **Q** is for quanta. Not C: CIE Illuminant C is a different light (filtered tungsten, about 6774 K).
+- **H** is for hertz. Astronomy's AB magnitude system (Oke & Gunn 1983, zero point 3631 Jy) is defined against Std H, and its ST system against Std E.
+- **Std 3** has no letter. It is photon index 0 in X-ray astronomy, where spectra are written as photon counts per unit photon energy.
+
+**What each is for.**
+
+- **Std E** is the colour reference: VSF RGB (1, 1, 1).
+- **Std Q** is the reference for any detector that counts quanta: a camera sensor, a photomultiplier, the eye's photoreceptors. Under Std Q, a detector's response is its quantum efficiency curve averaged over wavelength, with no λ weighting hidden inside. It also describes radiation outside the visible, where photopic quantities and ISO 7589 daylight do not apply (ultraviolet, infrared, X-ray).
+- **Std H** is the bridge to astronomical photometry quoted in AB magnitudes or janskys.
+
+**Peaks move with the axis.** The same sunlight, a blackbody at 5772 K, peaks at 502 nm per nanometre, at 636 nm per log-wavelength (which is also photons per nanometre), and at 884 nm (340 THz) per hertz. "The sun peaks in the green" is true on one axis only. Any statement about where a spectrum peaks, or whether it is flat, names its axis or its n.
+
 ## Gamma: 2
 
 **VSF RGB uses gamma 2 (pure square and square root operations).**

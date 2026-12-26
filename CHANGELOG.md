@@ -14,6 +14,9 @@ Format v11 still. One addition to a closed vocabulary: a reader from 0.11.4 or e
   - `visual::Encoding::TanhGamma2`, one of VSF's own (`is_vsf`), so a plane, a view and the flat `image` section take it.
   - `colour::convert`: `linearize_tanhgamma2_*` and `delinearize_tanhgamma2_*` for f32 (0 to 1, 8-bit, 16-bit, any depth from 1 to 16, RGB triples) and for S44 (0 to 1, 8-bit, 16-bit), settled against the decoder as `g2t`'s are.
   - `tests/tanhgamma2.rs`: every code of 8, 10, 12 and 16 bits round-trips in f32, every 8-bit code in S44 and 16-bit within one code, white and the top code where the spec says, and the curve is told from `g2t`.
+- **Equal spectra, Std n** ([`colour.md`](colour.md), "Equal Spectra: Std n"; the owner, 2026-12-26). Std n is the spectrum with power per nanometre ∝ λ⁻ⁿ, so a "flat" spectrum names its axis by one integer: **Std E** (n = 0, flat energy per nm, CIE Illuminant E, VSF RGB's white), **Std Q** (n = 1, flat photons per nm, the same light as flat energy per log-wavelength; the reference for detectors that count quanta), **Std H** (n = 2, flat energy per Hz, the same light as flat photons per log-wavelength; astronomy's AB reference) and **Std 3** (n = 3, flat photons per Hz). Lower-case n: it is an exponent, not a name.
+  - `colour::spectral::equal`: `STD_E`, `STD_Q`, `STD_H`, `STD_3`, `std_n(n, nm)` (relative power per nm, 1 at 560 nm) and `std_n_vsf_rgb(n)` (colorimetric VSF RGB, green = 1); a test holds the table in `colour.md` to its three places.
+  - [`idt/absolute.md`](idt/absolute.md): open decision 2, whether `sensitivity` stays energy (J·m⁻²) or becomes a photon count with Std Q as the sensor's reference. Not decided; nothing in the format changes.
 - Not added: `ColourValue` gets no `tanhgamma2` methods (two more required methods would break implementors outside this crate), and the vestigial `spectral_image::Transfer` is left as it was.
 
 ## [0.11.4] - 2026-12-17
