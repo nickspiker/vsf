@@ -1,4 +1,4 @@
-//! An entry's magnitude, factored out of its matrix (`idt/fields.md`, "Proposed additions — 2026-09-22", implemented 2026-10-20): `sensitivities`, `gain_refs` and `units` travel together, a Relative entry's unit is reflectance and an Absolute entry's is radiance, and an entry without a scale keeps the v9 meaning (the matrix carries magnitude).
+//! An entry's magnitude, factored out of its matrix (`idt/fields.md`, "Proposed additions — 2026-09-22", implemented 2026-10-20): `sensitivities`, `peaks_nm`, `gain_refs` and `units` travel together, a Relative entry's unit is reflectance and an Absolute entry's is quanta (photons, since 2026-12-26), and an entry without a scale keeps the v9 meaning (the matrix carries magnitude).
 
 use vsf::spectral_image::{ColourProfile, EntryScale, IdtClass, PlaneLayout, ProfileEntry, ProfileTier, SpectralChannel, Transfer, Unit};
 use vsf::types::BitPackedTensor;
@@ -18,7 +18,7 @@ fn round_trip(entries: Vec<ProfileEntry>) -> Result<ColourProfile, String> {
 
 #[test]
 fn a_scaled_entry_round_trips_beside_one_without() {
-    let sc = EntryScale { sensitivity: [0.62, 0.81, 0.47], gain_ref: 1.0, unit: Unit::Reflectance };
+    let sc = EntryScale { sensitivity: [0.62, 0.81, 0.47], peak_nm: [0.; 3], gain_ref: 1.0, unit: Unit::Reflectance };
     let back = round_trip(vec![entry(IdtClass::Relative, Some(sc)), entry(IdtClass::Absolute, None)]).unwrap();
     assert_eq!(back.entries[0].scale, Some(sc));
     assert_eq!(back.entries[1].scale, None, "no scale stays no scale: the matrix keeps the v9 meaning");
@@ -26,11 +26,11 @@ fn a_scaled_entry_round_trips_beside_one_without() {
 
 #[test]
 fn the_unit_must_fit_the_class() {
-    let radiance = EntryScale { sensitivity: [1e-3; 3], gain_ref: 1.0, unit: Unit::SiRadiance };
-    assert!(round_trip(vec![entry(IdtClass::Absolute, Some(radiance))]).is_ok());
-    let err = round_trip(vec![entry(IdtClass::Relative, Some(radiance))]).unwrap_err();
+    let quanta = EntryScale { sensitivity: [3e16; 3], peak_nm: [600., 530., 460.], gain_ref: 1.0, unit: Unit::Quanta };
+    assert!(round_trip(vec![entry(IdtClass::Absolute, Some(quanta))]).is_ok());
+    let err = round_trip(vec![entry(IdtClass::Relative, Some(quanta))]).unwrap_err();
     assert!(err.contains("cannot carry unit"), "{err}");
-    let reflect = EntryScale { unit: Unit::Reflectance, ..radiance };
+    let reflect = EntryScale { unit: Unit::Reflectance, peak_nm: [0.; 3], ..quanta };
     assert!(round_trip(vec![entry(IdtClass::Creative, Some(reflect))]).is_err(), "a look has no physical scale");
 }
 
@@ -46,4 +46,32 @@ fn the_transfer_round_trips() {
 fn units_fail_loud_on_an_unknown_value() {
     assert!(Unit::parse("nits").is_err());
     assert!(Unit::Reflectance.fits(IdtClass::Relative) && !Unit::Reflectance.fits(IdtClass::Absolute));
+}
+
+/// An Absolute scale counts photons at each channel's peak, and its energy there is the count times hc/λ, exactly.
+#[test]
+fn a_photon_count_is_energy_at_its_peak() {
+    let sc = EntryScale { sensitivity: [1e18, 2e18, 4e18], peak_nm: [600., 500., 450.], gain_ref: 1.0, unit: Unit::Quanta };
+    let j = sc.exposure_joules().unwrap();
+    // One photon at 500 nm carries 3.972 89 × 10⁻¹⁹ J.
+    for (k, want) in [(0, 1e18 * 3.310_741e-19), (1, 2e18 * 3.972_890e-19), (2, 4e18 * 4.414_324e-19)] {
+        assert!((j[k] as f64 / want - 1.).abs() < 1e-6, "channel {k}: {} J·m⁻², not {want}", j[k]);
+    }
+    assert_eq!(EntryScale { unit: Unit::Reflectance, peak_nm: [0.; 3], ..sc }.exposure_joules(), None);
+}
+
+/// A quanta scale must say where its photons are; a reflectance scale has no wavelength.
+#[test]
+fn the_peaks_must_fit_the_unit() {
+    let quanta = EntryScale { sensitivity: [3e16; 3], peak_nm: [600., 0., 460.], gain_ref: 1.0, unit: Unit::Quanta };
+    assert!(round_trip(vec![entry(IdtClass::Absolute, Some(quanta))]).unwrap_err().contains("peak_nm"));
+    let reflect = EntryScale { sensitivity: [0.5; 3], peak_nm: [600., 530., 460.], gain_ref: 1.0, unit: Unit::Reflectance };
+    assert!(round_trip(vec![entry(IdtClass::Relative, Some(reflect))]).unwrap_err().contains("peak_nm"));
+}
+
+/// The energy-scaled unit from before 2026-12-26 is refused, never read as photons.
+#[test]
+fn the_energy_unit_is_refused() {
+    let err = Unit::parse("si_radiance").unwrap_err().to_string();
+    assert!(err.contains("re-derive"), "{err}");
 }

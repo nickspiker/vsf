@@ -30,7 +30,9 @@ pub const STD_N_REFERENCE_NM: f64 = 560.;
 
 /// Relative spectral power per nanometre of Std n at `nm`: (560 / nm)ⁿ, so 1 at 560 nm for every n. Std n is defined by its shape alone; the 560 nm normalisation is the CIE's convention for relative spectra, used only when a number is wanted.
 pub fn std_n(n: u32, nm: f64) -> f64 {
-    (STD_N_REFERENCE_NM / nm).powi(n as i32)
+    // A product, not powi: powi is std-only and this module builds without std.
+    let r = STD_N_REFERENCE_NM / nm;
+    (0..n).fold(1., |a, _| a * r)
 }
 
 /// Linear VSF RGB of Std n, scaled so green is 1, under the Stockman & Sharpe 2000 10° fundamentals VSF RGB is defined with. Colorimetric: no adaptation, the light as the observer sees it next to VSF white (Std E, which gives 1, 1, 1). The sum runs over the 1 nm table, 390 to 830 nm.

@@ -136,44 +136,60 @@ impl Transfer {
     }
 }
 
-/// What 1.0 means in a scaled entry's output (`idt/absolute.md`, `idt/relative.md`). Closed. `Reflectance`: a perfect diffuse reflector under the light the entry was solved under — the only unit of a Relative entry. `SiRadiance`: W·sr⁻¹·m⁻²·nm⁻¹ at each primary — an Absolute entry's interim unit until `units.md` carries base units.
+/// A scaled entry's units (`idt/absolute.md`, `idt/relative.md`): what its `sensitivity` counts and what 1.0 means in its output. Closed. `Reflectance`: a perfect diffuse reflector under the light the entry was solved under, both for `sensitivity` and the output; the only unit of a Relative entry. `Quanta`: `sensitivity` in photons·m⁻², monochromatic at the channel's `peak_nm`, and the output in W·sr⁻¹·m⁻²·nm⁻¹ at each primary (SI, until `units.md` carries base units); the only unit of an Absolute entry. Since 2026-12-26 (the owner: "Yup. Needs done."): before, an Absolute entry's unit was `si_radiance`, its `sensitivity` J·m⁻² at the peak of the channel's energy response. That value is refused, not read: such an IDT is re-derived (each scalar converts exactly, by the curve).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
     Reflectance,
-    SiRadiance,
+    Quanta,
 }
 
 impl Unit {
     pub fn as_str(self) -> &'static str {
         match self {
             Unit::Reflectance => "reflectance",
-            Unit::SiRadiance => "si_radiance",
+            Unit::Quanta => "quanta",
         }
     }
     pub fn parse(s: &str) -> Result<Self, SpectralImageError> {
         match s {
             "reflectance" => Ok(Unit::Reflectance),
-            "si_radiance" => Ok(Unit::SiRadiance),
+            "quanta" => Ok(Unit::Quanta),
+            "si_radiance" => Err(SpectralImageError::BadField("unit 'si_radiance' is the energy-scaled Absolute IDT from before 2026-12-26, no longer read: re-derive the IDT with its sensitivity in photons (unit 'quanta', idt/absolute.md)".into())),
             other => Err(SpectralImageError::BadField(format!("unknown unit '{}'", other))),
         }
     }
-    /// The one unit a class may carry: Relative is reflectance, Absolute is radiance; Creative and Technical entries make no physical claim and carry no scale.
+    /// The one unit a class may carry: Relative is reflectance, Absolute is quanta; Creative and Technical entries make no physical claim and carry no scale.
     pub fn fits(self, class: IdtClass) -> bool {
-        matches!((class, self), (IdtClass::Relative, Unit::Reflectance) | (IdtClass::Absolute, Unit::SiRadiance))
+        matches!((class, self), (IdtClass::Relative, Unit::Reflectance) | (IdtClass::Absolute, Unit::Quanta))
     }
 }
 
-/// An entry's magnitude, factored out of its matrix so each fact has one home: the matrix holds the chromatic ratios, this says what a count means. The three travel together because none means anything alone.
+/// An entry's magnitude, factored out of its matrix so each fact has one home: the matrix holds the chromatic ratios, this says what a count means. The four travel together because none means anything alone.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntryScale {
-    /// Per camera channel, what a count at that channel's white level is, in `unit`: Absolute — sensor-plane exposure, J·m⁻², monochromatic-equivalent at the channel curve's peak; Relative — the fraction of a perfect diffuse reflector under the solved light (the scalar `g` of `idt/relative.md`). Defined against white level, not saturation, so it does not depend on the storage range.
+    /// Per camera channel, what a count at that channel's white level is, in `unit`: Absolute — sensor-plane exposure in photons·m⁻², monochromatic at `peak_nm`; Relative — the fraction of a perfect diffuse reflector under the solved light (the scalar `g` of `idt/relative.md`). Defined against white level, not saturation, so it does not depend on the storage range.
     pub sensitivity: [f32; 3],
+    /// Absolute: per channel, the wavelength (nm) `sensitivity` is monochromatic at, the peak of the channel's relative quantum efficiency when it has a curve. It is what turns the photon count into energy, exactly: one photon at λ carries hc/λ (`EntryScale::exposure_joules`). Relative: zero.
+    pub peak_nm: [f32; 3],
     /// The gain `sensitivity` was measured at; a reader scales a shot by `gain_ref / capture.gain`.
     pub gain_ref: f32,
     pub unit: Unit,
 }
 
-/// One characterization: a camera→target matrix and the full account of where it came from and how far to trust it. `matrix` is row-major camera→VSF-RGB (linear in, linear out). Without `scale` it is UNSCALED, carrying magnitude as well as ratios (the v9 meaning, kept for every file that has no scale). With `scale` it is chromatic only: a Relative matrix maps a perfect diffuser under the solved light (every channel at 1 after `sensitivity`) to VSF white, so its rows sum to 1; an Absolute matrix maps channel radiance to VSF RGB radiance. No display or illuminant normalization is ever baked in, so the same entry serves any output space by concatenation.
+/// Planck's constant times the speed of light, in joule-nanometres: the energy of one photon at λ nm is `HC_J_NM / λ`. Both factors are exact by the SI's definition (h = 6.626 070 15 × 10⁻³⁴ J·s, c = 299 792 458 m/s).
+pub const HC_J_NM: f64 = 6.626_070_15e-34 * 299_792_458. * 1e9;
+
+impl EntryScale {
+    /// An Absolute entry's `sensitivity` as energy: J·m⁻² per channel, monochromatic at `peak_nm`, the photon count times one photon's energy there (`HC_J_NM / peak_nm`). Exact, no spectrum assumed: the count is defined at that one wavelength. This is step 2 of the read chain (`idt/absolute.md`); the matrix maps the radiance that follows to VSF RGB. `None` for a Relative entry, whose scale is a fraction.
+    pub fn exposure_joules(&self) -> Option<[f32; 3]> {
+        match self.unit {
+            Unit::Quanta => Some([0, 1, 2].map(|k| (self.sensitivity[k] as f64 * HC_J_NM / self.peak_nm[k] as f64) as f32)),
+            Unit::Reflectance => None,
+        }
+    }
+}
+
+/// One characterization: a camera→target matrix and the full account of where it came from and how far to trust it. `matrix` is row-major camera→VSF-RGB (linear in, linear out). Without `scale` it is UNSCALED, carrying magnitude as well as ratios (the v9 meaning, kept for every file that has no scale). With `scale` it is chromatic only: a Relative matrix maps a perfect diffuser under the solved light (every channel at 1 after `sensitivity`) to VSF white, so its rows sum to 1; an Absolute matrix maps channel radiance (energy, monochromatic at each channel's `peak_nm`, after `exposure_joules`) to VSF RGB radiance. No display or illuminant normalization is ever baked in, so the same entry serves any output space by concatenation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileEntry {
     pub matrix: [f32; 9],
@@ -434,7 +450,7 @@ pub fn profile_fields(profile: &ColourProfile) -> Vec<(String, VsfType)> {
     let mut tiers: Vec<&str> = Vec::with_capacity(n);
     let mut illuminants: Vec<u16> = Vec::with_capacity(n);
     let mut transfers: Vec<&str> = Vec::with_capacity(n);
-    let (mut sensitivities, mut gain_refs, mut units): (Vec<f32>, Vec<f32>, Vec<&str>) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut sensitivities, mut peaks, mut gain_refs, mut units): (Vec<f32>, Vec<f32>, Vec<f32>, Vec<&str>) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for e in &profile.entries {
         matrices.extend_from_slice(&e.matrix);
         sources.push(&e.source);
@@ -446,11 +462,13 @@ pub fn profile_fields(profile: &ColourProfile) -> Vec<(String, VsfType)> {
         match &e.scale {
             Some(sc) => {
                 sensitivities.extend_from_slice(&sc.sensitivity);
+                peaks.extend_from_slice(&sc.peak_nm);
                 gain_refs.push(sc.gain_ref);
                 units.push(sc.unit.as_str());
             }
             None => {
                 sensitivities.extend_from_slice(&[0.; 3]);
+                peaks.extend_from_slice(&[0.; 3]);
                 gain_refs.push(0.);
                 units.push("");
             }
@@ -468,6 +486,7 @@ pub fn profile_fields(profile: &ColourProfile) -> Vec<(String, VsfType)> {
     ];
     if profile.entries.iter().any(|e| e.scale.is_some()) {
         fields.push(("sensitivities".to_string(), VsfType::t_f5(Tensor::new(vec![n, 3], sensitivities))));
+        fields.push(("peaks_nm".to_string(), VsfType::t_f5(Tensor::new(vec![n, 3], peaks))));
         fields.push(("gain_refs".to_string(), VsfType::t_f5(Tensor::new(vec![n], gain_refs))));
         fields.push(("units".to_string(), VsfType::a(crate::types::Ascii::checked("units", units.join("\n")))));
     }
@@ -672,32 +691,43 @@ pub fn profile_from_fields(sec: &[VsfField]) -> Result<ColourProfile, SpectralIm
     Ok(ColourProfile { target, entries, dng_colormatrix, patches, cal })
 }
 
-/// The optional `sensitivities` `[n, 3]`, `gain_refs` `[n]` and `units` (one line per entry), all three or none. An entry with zero sensitivity, zero gain and an empty unit has no scale; any other mix of zero and non-zero fails loud.
+/// The optional `sensitivities` `[n, 3]`, `peaks_nm` `[n, 3]`, `gain_refs` `[n]` and `units` (one line per entry), all four or none. An entry with zero sensitivity, zero peaks, zero gain and an empty unit has no scale; any other mix of zero and non-zero fails loud. An Absolute entry (`quanta`) needs a positive peak per channel, a Relative one zeros. A file from before 2026-12-26 carries the first three without `peaks_nm` and is refused here (its unit, `si_radiance`, would be too).
 fn profile_scales(sec: &[VsfField], n: usize) -> Result<Vec<Option<EntryScale>>, SpectralImageError> {
-    let present = ["sensitivities", "gain_refs", "units"].map(|f| sec.iter().any(|x| x.name == f));
-    if present == [false; 3] {
+    let present = ["sensitivities", "peaks_nm", "gain_refs", "units"].map(|f| sec.iter().any(|x| x.name == f));
+    if present == [false; 4] {
         return Ok(vec![None; n]);
     }
-    if present != [true; 3] {
-        return Err(SpectralImageError::BadField("colour_profile carries some of sensitivities/gain_refs/units without the others".into()));
+    if present != [true; 4] {
+        return Err(SpectralImageError::BadField("colour_profile carries some of sensitivities/peaks_nm/gain_refs/units without the others (a scale without peaks_nm is an energy-scaled IDT from before 2026-12-26: re-derive it)".into()));
     }
     let sens = take_f32_vec(sec, "sensitivities")?;
+    let peaks = take_f32_vec(sec, "peaks_nm")?;
     let gains = take_f32_vec(sec, "gain_refs")?;
     let units = split_n(&take_string(sec, "units")?, n, "colour_profile units")?;
-    if sens.len() != n * 3 || gains.len() != n {
-        return Err(SpectralImageError::BadField(format!("colour_profile scale arrays carry {} sensitivities and {} gains for {} entries", sens.len(), gains.len(), n)));
+    // WHY: the arrays come from a file and are indexed at i * 3 + 2 below; a short one would panic on a reader's input rather than refuse it.
+    if sens.len() != n * 3 || peaks.len() != n * 3 || gains.len() != n {
+        return Err(SpectralImageError::BadField(format!("colour_profile scale arrays carry {} sensitivities, {} peaks and {} gains for {} entries", sens.len(), peaks.len(), gains.len(), n)));
     }
     (0..n)
         .map(|i| {
             let s = [sens[i * 3], sens[i * 3 + 1], sens[i * 3 + 2]];
-            let none = s == [0.; 3] && gains[i] == 0. && units[i].is_empty();
+            let p = [peaks[i * 3], peaks[i * 3 + 1], peaks[i * 3 + 2]];
+            let none = s == [0.; 3] && p == [0.; 3] && gains[i] == 0. && units[i].is_empty();
             if none {
                 return Ok(None);
             }
             if s.iter().any(|v| !(*v > 0.)) || !(gains[i] > 0.) || units[i].is_empty() {
                 return Err(SpectralImageError::BadField(format!("colour_profile entry {i}: a scale needs a positive sensitivity per channel, a positive gain_ref and a unit")));
             }
-            Ok(Some(EntryScale { sensitivity: s, gain_ref: gains[i], unit: Unit::parse(&units[i])? }))
+            let unit = Unit::parse(&units[i])?;
+            let peaks_fit = match unit {
+                Unit::Quanta => p.iter().all(|v| *v > 0.),
+                Unit::Reflectance => p == [0.; 3],
+            };
+            if !peaks_fit {
+                return Err(SpectralImageError::BadField(format!("colour_profile entry {i}: a quanta scale needs a positive peak_nm per channel, a reflectance scale zeros")));
+            }
+            Ok(Some(EntryScale { sensitivity: s, peak_nm: p, gain_ref: gains[i], unit }))
         })
         .collect()
 }

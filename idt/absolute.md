@@ -28,7 +28,7 @@ spectral_image
   samples                    counts, in any range you like
   black[k], white[k]         per channel, in counts
   encoding                   the sample encoding — gamma 2 per colour.md
-  channels[k].curve          relative spectral sensitivity, peak-normalised
+  channels[k].curve          relative quantum efficiency (counts per photon), peak-normalised
 
 colour_profile   target = vsf_rgb
   entry
@@ -36,9 +36,11 @@ colour_profile   target = vsf_rgb
     tier                    unit
     matrix                   camera → VSF RGB, normalised — scale factored OUT
     sensitivity[k]           sensor-plane exposure at white level, per channel
-                             J·m⁻², monochromatic-equivalent at the curve's peak
+                             photons·m⁻², monochromatic at peak_nm[k]
+    peak_nm[k]               the wavelength sensitivity[k] is monochromatic at:
+                             the peak of the channel's quantum efficiency
     gain_ref                 the gain sensitivity was measured at
-    unit                     what 1.0 means in the output — see units.md
+    unit                     quanta: photons in, SI radiance out — see units.md
   cal
     target_type, target_serial, timestamp
     emitter                  which source, and its measured absolute output
@@ -54,6 +56,8 @@ capture
 
 It is defined against **white level, not sensor saturation** — so it is range-independent by construction. Store the data at one-sixteenth scale with `white` at the container maximum and `sensitivity` is simply sixteen times larger. The container range is a storage decision; the scalar says what the range means. This is `H_sat` from ISO 12232, made per-channel, made radiometric, and honest about what "white" is.
 
+It **counts photons** (since 2026-12-26). A sensor is a photon counter: quantum efficiency, shot noise, full well and read noise are all counts, so a count is the honest unit for the one scalar that says what the counts are. It is stated at a single wavelength, `peak_nm`, the peak of the channel's relative quantum efficiency, which makes the step to energy exact (one photon carries `hc/λ`) and keeps the matrix unitless. The output stays energy: VSF RGB is defined in energy and its white is Std E ([`colour.md`](../colour.md), "Equal Spectra: Std n"). The reference spectrum for the sensor side is Std Q, flat photons per nanometre: under it a channel's response is its quantum efficiency averaged over wavelength, with no λ weighting hidden inside. Until 2026-12-26 the scalar was energy, J·m⁻² at the peak of the energy response, under unit `si_radiance`; that unit is refused, and such an IDT is re-derived (each scalar converts exactly thru its curve).
+
 It is factored **out** of the matrix. If the scalar is a required, auditable field, the matrix must not also carry it in its overall magnitude, or the two can disagree. The matrix is chromatic; the scalar is magnitude.
 
 ## The read chain
@@ -61,12 +65,13 @@ It is factored **out** of the matrix. If the scalar is a required, auditable fie
 A reader computes, per channel:
 
 0. **Linear counts.** Undo `encoding`, subtract `black`, divide by `white − black`. Call it `n`. It lives in [0, ∞): values above 1 are real and preserved — a specular past white is data, not an error.
-1. **Sensor-plane exposure.** `H = n × sensitivity × (gain_ref / gain)`.
-2. **Scene radiance.** `L = 4 T² H / (π t)`, on-axis, after `shading` if present.
-3. **VSF RGB.** `[R G B] = matrix × [L₁ L₂ L₃]`. Absolute radiance in the three primaries. Done.
-4. **Display.** Not part of the IDT. Whatever is applied to make radiance viewable is a [Creative](creative.md) layer, and it is recorded as one.
+1. **Sensor-plane photons.** `N = n × sensitivity × (gain_ref / gain)`, photons·m⁻² at `peak_nm`.
+2. **Sensor-plane exposure.** `H = N × hc / peak_nm`, J·m⁻². Exact: the count is defined at that one wavelength (`EntryScale::exposure_joules`).
+3. **Scene radiance.** `L = 4 T² H / (π t)`, on-axis, after `shading` if present.
+4. **VSF RGB.** `[R G B] = matrix × [L₁ L₂ L₃]`. Absolute radiance in the three primaries. Done.
+5. **Display.** Not part of the IDT. Whatever is applied to make radiance viewable is a [Creative](creative.md) layer, and it is recorded as one.
 
-Step 4 is what dissolves DNG's `BaselineExposure`. The IDT produces radiance; "how bright to show it" is a look, and the format has a place for looks that is not the characterization.
+Step 5 is what dissolves DNG's `BaselineExposure`. The IDT produces radiance; "how bright to show it" is a look, and the format has a place for looks that is not the characterization.
 
 ## The two-camera test
 
@@ -114,8 +119,8 @@ The Absolute IDT cannot have this problem, because it has no slot in which a loo
 
 ## Open decisions
 
-0. **What 1.0 means.** VSF RGB output is floating point, so this is only a scale. SI — W·sr⁻¹·m⁻²·nm⁻¹ at each primary — is the honest interim; values will be small and that is fine. *Decided 2026-10-20:* the entry's `unit` is `si_radiance` until the base-unit system in [`units.md`](../units.md) carries symbols, which will add a value to the closed vocabulary.
+0. **What 1.0 means.** VSF RGB output is floating point, so this is only a scale. SI — W·sr⁻¹·m⁻²·nm⁻¹ at each primary — is the honest interim; values will be small and that is fine. *Decided 2026-10-20:* SI until the base-unit system in [`units.md`](../units.md) carries symbols, which will add a value to the closed vocabulary. The entry's `unit` was `si_radiance`; since 2026-12-26 it is `quanta` (decision 2), the output unit unchanged.
 1. **Where `shading` lives.** It is a tensor per lens. Its own section, or a reference to a sidecar.
-2. **Energy or quanta for `sensitivity`.** A sensor counts photons: quantum efficiency, shot noise, full well and read noise are all counts. `sensitivity` is energy, J·m⁻² at the curve's peak, which converts to photons·m⁻² exactly by the peak's photon energy, `λ_peak / (hc)`. Storing it as a photon count, with `curve` as quantum efficiency, would make the reference spectrum for a sensor Std Q (flat photons per nm; [`colour.md`](../colour.md), "Equal Spectra: Std n") in place of Std E. *Not decided:* the field stays J·m⁻² until the owner rules.
+2. **Energy or quanta for `sensitivity`.** *Decided 2026-12-26* (the owner: "Yup. Needs done."): quanta. `sensitivity` is photons·m⁻² at `peak_nm`, the curve is relative quantum efficiency, the unit is `quanta`; see "`sensitivity` is the load-bearing field". The Pixel 8 Pro's IDTs (ferros `data/pixel-8-pro-calibration`) were converted the same day, every matrix × scale product kept to f32 rounding.
 
 Everything else in the chain is determined. The one thing to resist is any field that makes step 4 implicit. The moment a viewer must guess how bright to show absolute radiance, a look has entered the measurement (the issue [README](README.md#relation-to-aces) describes under "Relation to ACES").

@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Format v11 still. One addition to a closed vocabulary: a reader from 0.11.4 or earlier refuses a plane, view or flat image tagged `tg2` by name ("unknown encoding"), cleanly and never as a misread.
+Format v11 still. One addition to a closed vocabulary: a reader from 0.11.4 or earlier refuses a plane, view or flat image tagged `tg2` by name ("unknown encoding"), cleanly and never as a misread. One change to one: an Absolute entry's scale counts photons, unit `quanta` in place of `si_radiance`, and each side refuses the other's (0.11.4 and earlier: "unknown unit 'quanta'"; this: `si_radiance` refused, and a scale without `peaks_nm`), so no IDT is ever read in the wrong unit.
+
+### Changed (breaking)
+- **An Absolute IDT counts photons** ([`idt/absolute.md`](idt/absolute.md), "`sensitivity` is the load-bearing field" and decision 2; the owner, 2026-12-26: "Yup. Needs done."). `sensitivity` is photons·m⁻² at white level, monochromatic at a new per-channel `peak_nm`, the peak of the channel's relative quantum efficiency; the curve is quantum efficiency; the unit is `quanta`. A sensor counts photons (quantum efficiency, shot noise, full well, read noise), so the one scalar that says what the counts are is a count, and the sensor-side reference spectrum is Std Q. The output is unchanged: SI radiance in VSF RGB, white Std E. The read chain gains one exact step, `H = N × hc / peak_nm`.
+  - `spectral_image::EntryScale` gains `peak_nm: [f32; 3]` (zero for Relative) and `exposure_joules()`, the scale as J·m⁻² at each peak; `HC_J_NM` is hc in J·nm, exact by the SI. `Unit::SiRadiance` is gone, `Unit::Quanta` (`quanta`) is the Absolute unit.
+  - Wire: `peaks_nm` `t_f5 [n, 3]` beside `sensitivities`, `gain_refs` and `units`; all four or none. A quanta scale needs positive peaks, a reflectance scale zeros.
+  - **No reader for the energy form.** `si_radiance` and a scale without `peaks_nm` are refused with a message saying to re-derive the IDT. The only files that carried one were the Pixel 8 Pro's four IDTs (ferros `data/pixel-8-pro-calibration`), converted the same day: each scalar exactly thru its stored energy curve, each matrix column by the curve at the new peak, every matrix × scale product kept to f32 rounding (worst 8 × 10⁻⁸).
+  - **Breaking for a patch release:** a struct literal of `EntryScale` needs `peak_nm`, and a `match` on `Unit` the new arm.
 
 ### Added
 - **`tanhgamma2`, short `tg2`: VSF RGB for imagery** ([`colour.md`](colour.md), "Imagery: tanh, Then Gamma 2"; the owner, 2026-12-20). `encoded = √tanh(linear)`, decoded as `atanh(encoded²)`: the two steps of `gamma2tanh` in the other order. Diffuse white at code 223 of 256, the top 8-bit code from 2.8 times white up, 96 codes from a quarter of white to white where `g2t` has 77. It is the curve Mahere's imagery cells have stored since 2026-10-09 under a tone byte of their own, now a tag any reader knows. No headroom parameter.
@@ -16,7 +23,6 @@ Format v11 still. One addition to a closed vocabulary: a reader from 0.11.4 or e
   - `tests/tanhgamma2.rs`: every code of 8, 10, 12 and 16 bits round-trips in f32, every 8-bit code in S44 and 16-bit within one code, white and the top code where the spec says, and the curve is told from `g2t`.
 - **Equal spectra, Std n** ([`colour.md`](colour.md), "Equal Spectra: Std n"; the owner, 2026-12-26). Std n is the spectrum with power per nanometre ∝ λ⁻ⁿ, so a "flat" spectrum names its axis by one integer: **Std E** (n = 0, flat energy per nm, CIE Illuminant E, VSF RGB's white), **Std Q** (n = 1, flat photons per nm, the same light as flat energy per log-wavelength; the reference for detectors that count quanta), **Std H** (n = 2, flat energy per Hz, the same light as flat photons per log-wavelength; astronomy's AB reference) and **Std 3** (n = 3, flat photons per Hz). Lower-case n: it is an exponent, not a name.
   - `colour::spectral::equal`: `STD_E`, `STD_Q`, `STD_H`, `STD_3`, `std_n(n, nm)` (relative power per nm, 1 at 560 nm) and `std_n_vsf_rgb(n)` (colorimetric VSF RGB, green = 1); a test holds the table in `colour.md` to its three places.
-  - [`idt/absolute.md`](idt/absolute.md): open decision 2, whether `sensitivity` stays energy (J·m⁻²) or becomes a photon count with Std Q as the sensor's reference. Not decided; nothing in the format changes.
 - Not added: `ColourValue` gets no `tanhgamma2` methods (two more required methods would break implementors outside this crate), and the vestigial `spectral_image::Transfer` is left as it was.
 
 ## [0.11.4] - 2026-12-17
